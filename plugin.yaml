@@ -1,0 +1,158 @@
+name: rocketchat-platform        # plugin id; the platform registers as "rocketchat"
+label: Rocket.Chat
+kind: platform                   # REQUIRED — gateway adapter
+version: 2.5.0
+description: >
+  Rocket.Chat gateway adapter for Hermes Agent (DDP realtime + REST), with
+  requester-scoped agent tools, loop-safe agent delegation and a managed
+  user allowlist.
+author: hosimaz                  # the maintainer — never "Hermes Agent"
+provides_tools:
+  - rocketchat_list_channels
+  - rocketchat_get_history
+  - rocketchat_search_messages
+  - rocketchat_get_thread
+  - rocketchat_get_permalink
+  - rocketchat_post
+  - rocketchat_react
+  - rocketchat_send_file
+  - rocketchat_dm
+  - rocketchat_delegate
+  - rocketchat_list_teams
+  - rocketchat_create_channel
+  - rocketchat_create_team
+  - rocketchat_add_to_team
+requires_env:
+  - name: ROCKETCHAT_URL
+    description: "Rocket.Chat server base URL, e.g. https://chat.example.com"
+    prompt: "Rocket.Chat URL"
+    password: false
+  - name: ROCKETCHAT_AUTH_TOKEN
+    description: "Personal Access Token (PAT, bypassTwoFactor) for the bot account. Preferred."
+    prompt: "Auth token (PAT)"
+    password: true
+  - name: ROCKETCHAT_USER_ID
+    description: "Bot account user _id paired with the auth token (from GET /api/v1/me)."
+    prompt: "User ID"
+    password: false
+optional_env:                    # UI-only; the README table is the full reference
+  - name: ROCKETCHAT_TOKEN
+    description: "Alias for ROCKETCHAT_AUTH_TOKEN (back-compat). Either name accepted."
+    prompt: "Auth token (alias)"
+    password: true
+  - name: ROCKETCHAT_USERNAME
+    description: "Bot username — used for @mention detection and password relogin (refreshed from /me)."
+    prompt: "Bot username"
+    password: false
+  - name: ROCKETCHAT_PASSWORD
+    description: "Bot password — ONLY for login-token relogin if not using a PAT. Avoid for bots."
+    prompt: "Bot password"
+    password: true
+  - name: ROCKETCHAT_ALLOWED_USERS
+    description: "Comma-separated usernames/user-ids allowed to talk to the bot (default-deny)."
+    prompt: "Allowed users"
+    password: false
+  - name: ROCKETCHAT_ALLOW_ALL_USERS
+    description: "Allow anyone to talk to the bot (true/false)."
+    prompt: "Allow all users?"
+    password: false
+  - name: ROCKETCHAT_ALLOWLIST_FILE
+    description: "Managed, hot-reloaded allowlist file (hard gate, fail-closed); see rc-allowlist."
+    prompt: "Allowlist file"
+    password: false
+  - name: ROCKETCHAT_ACCESS_NOTIFY_TARGET
+    description: "Owner channel pinged on a blocked access request, as <platform>:<chat_id>."
+    prompt: "Access-request notify target"
+    password: false
+  - name: ROCKETCHAT_DM_POLICY
+    description: "Who may DM the agent: open (default) | allowlist (only ROCKETCHAT_DM_ALLOWED_USERS)."
+    prompt: "DM policy (open/allowlist)"
+    password: false
+  - name: ROCKETCHAT_DM_ALLOWED_USERS
+    description: "Usernames or ids allowed to DM the agent when ROCKETCHAT_DM_POLICY=allowlist."
+    prompt: "DM allowed users"
+    password: false
+  - name: ROCKETCHAT_DM_DECLINE_MESSAGE
+    description: "Reply sent (once an hour per person) to anyone else who DMs the agent."
+    prompt: "DM decline message"
+    password: false
+  - name: ROCKETCHAT_ALLOWED_CHANNELS
+    description: "Comma-separated room ids the bot will respond in (non-DM gating)."
+    prompt: "Allowed channels"
+    password: false
+  - name: ROCKETCHAT_REQUIRE_MENTION
+    description: "Require an @mention in channels and groups (default true)."
+    prompt: "Require mention? (true/false)"
+    password: false
+  - name: ROCKETCHAT_STRICT_MENTION
+    description: "Require an @mention every turn, disabling the thread-scoped bypass (default true)."
+    prompt: "Strict mention? (true/false)"
+    password: false
+  - name: ROCKETCHAT_RESPOND_TO_ALL_HERE
+    description: "Treat an @all/@here broadcast as addressing the bot (default false)."
+    prompt: "Respond to @all/@here? (true/false)"
+    password: false
+  - name: ROCKETCHAT_FREE_RESPONSE_CHANNELS
+    description: "Room ids that answer every message without a mention."
+    prompt: "Free-response channels"
+    password: false
+  - name: ROCKETCHAT_REQUIRE_MEMBERSHIP
+    description: "Ignore public rooms the bot can read but has not joined (default true)."
+    prompt: "Require membership? (true/false)"
+    password: false
+  - name: ROCKETCHAT_REPLY_MODE
+    description: "thread (default) keeps each conversation in one thread; flat posts to the room."
+    prompt: "Reply mode (thread/flat)"
+    password: false
+  - name: ROCKETCHAT_THREAD_CONTEXT_LIMIT
+    description: "Thread messages fetched per turn (default 50; 0 = pointer only)."
+    prompt: "Thread context limit"
+    password: false
+  - name: ROCKETCHAT_REACTIONS
+    description: "Progress reaction on the triggering message: an hourglass while working, removed when done; a cross on failure (default true)."
+    prompt: "Progress reactions? (true/false)"
+    password: false
+  - name: ROCKETCHAT_BOT_MESSAGES
+    description: "Ordinary messages from other bots: ignore | mentions (default) | all. Delegation tasks always run."
+    prompt: "Bot messages policy"
+    password: false
+  - name: ROCKETCHAT_BOT_PEERS
+    description: "Usernames or ids of other bots/agents (recognised as bots; may receive delegated tasks)."
+    prompt: "Peer bots"
+    password: false
+  - name: ROCKETCHAT_DELEGATION_LOG_CHANNEL
+    description: "Room id where delegated tasks and their results are copied (default: the home channel; off disables)."
+    prompt: "Delegation log channel"
+    password: false
+  - name: ROCKETCHAT_AGENT_TOOLS
+    description: "Agent tools: all (default) | read | off."
+    prompt: "Agent tools (all/read/off)"
+    password: false
+  - name: ROCKETCHAT_TOOLS_TRUSTED_PLATFORMS
+    description: "Other surfaces allowed to use the tools as the operator, e.g. telegram,cron (default none)."
+    prompt: "Trusted platforms for tools"
+    password: false
+  - name: ROCKETCHAT_SCRUB_SHELL_ENV
+    description: "Keep the bot token out of processes the agent spawns (default true)."
+    prompt: "Scrub token from the agent's shell? (true/false)"
+    password: false
+  - name: ROCKETCHAT_ALLOW_PRIVATE_FILE_REDIRECTS
+    description: "Follow file redirects to private hosts, for LAN object storage (default false)."
+    prompt: "Allow private file redirects? (true/false)"
+    password: false
+  - name: ROCKETCHAT_HOME_CHANNEL
+    description: "Room id for cron + notification delivery (deliver=rocketchat target)."
+    prompt: "Home channel room id"
+    password: false
+  - name: ROCKETCHAT_HOME_CHANNEL_THREAD_ID
+    description: "Optional thread in the home channel for notices."
+    prompt: "Home channel thread id"
+    password: false
+  - name: ROCKETCHAT_VERIFY_TLS
+    description: "Verify TLS cert chain (default true). NEVER set false in production."
+    prompt: "Verify TLS? (true/false)"
+    password: false
+  - name: ROCKETCHAT_PROXY
+    description: "HTTP(S) proxy for REST and the WebSocket."
+    prompt: "Proxy URL"
+    password: false

@@ -1,0 +1,528 @@
+# Rocket.Chat platform plugin for Hermes Agent
+
+A standalone **Rocket.Chat gateway adapter** for [Hermes Agent](https://github.com/NousResearch/hermes-agent). It gives the agent a real bot presence in Rocket.Chat — receiving DMs, @mentions and thread replies in real time, answering in-thread, and acting in the workspace through its own tools — while deciding *mechanically*, before the model runs, which messages are for the agent.
+
+> A community plugin — not affiliated with Nous Research or Rocket.Chat.
+
+Tested against Hermes **v2026.8.18**, **v2026.9.24** and **v0.22.5** and Rocket.Chat **8.x** (live on 8.8).
+
+---
+
+## What it does
+
+Two transports, integrated only through `ctx.register_platform(...)` and `ctx.register_tool(...)` — **zero core edits**:
+
+- **Receive — DDP/Meteor over WebSocket** (`wss://<host>/websocket`): resume-token login (the result is awaited; a rejected token stops reconnecting and is reported as fatal), `stream-room-messages` (`__my_messages__`) plus `rooms-changed` for DM tracking, subscription health (`ready` / `nosub`), keepalive + receive timeout against half-open sockets, reconnect with backoff and jitter, bounded frames.
+- **Send / query — REST** (`https://<host>/api/v1/...`): idempotent `chat.sendMessage`, `chat.update`, `chat.delete`, `chat.react`, two-step `rooms.media` → `rooms.mediaConfirm` uploads, history and thread reads. API calls never follow redirects (the token must not travel to another host) and response bodies are bounded.
+
+### Conversation features
+
+- **DMs and @mentions.** DMs are always addressed to the agent. In channels and private groups the agent answers an explicit mention (`mentions[]`, username match, or `@bot`); **`@all` / `@here` don't count** unless `ROCKETCHAT_RESPOND_TO_ALL_HERE=true`. An unaddressed message costs zero tokens and zero REST calls.
+- **Threads.** Replies stay in a thread (`ROCKETCHAT_REPLY_MODE=thread`, default): a reply to a top-level message opens a thread under it, and that thread is one session from the first turn. **Follow-ups inside a thread the agent is part of need no re-mention** (it opened the thread, was mentioned in it, or has a live session for it) — but only with `ROCKETCHAT_STRICT_MENTION=false`; it defaults to `true`, so every turn needs a mention.
+- **The whole thread, every turn.** On every turn in a thread the agent is shown what was posted there since its last turn — including messages it was not @mentioned in (strict mode drops those as turns) and anything posted while the gateway was down, with their images and files (the latest 4, attached in the order they were posted, each labelled with its file name and sender). Where its last turn was is a per-thread mark kept in Hermes' own session entry (as Hermes' Slack adapter does): it survives restarts, and `!new` — which starts an empty session — clears it, so the next turn brings the whole thread again. The first time it is pulled into a thread it gets the root and the latest replies (`ROCKETCHAT_THREAD_CONTEXT_LIMIT`, default 50; over the 12 000-character cap the oldest give way). Its own replies are in its session already, so each message enters the session exactly once: the agent has the whole thread without the history ballooning. Commands (`!stop`, `!approve` …) are not turns and get no context; a peer's delegation result posted into the thread is shown. Messages from senders the managed allowlist blocks are left out; senders the gateway would not authorise are marked `[unverified sender]`. Plus a `[Replying to: …]` pointer to the root on every turn. Non-fatal: a failed fetch never drops the message.
+- **Thread names and per-channel skills.** The thread root becomes the session's `chat_topic` (derived from the root only, so the cached system prompt stays stable), and `channel_skill_bindings` in the platform `extra` auto-loads skills per room (threads inherit).
+- **Files both ways.** The agent attaches files by writing `MEDIA:/abs/path` in its reply (uploaded into the same thread, reply text as caption). Inbound, each upload is downloaded **once** — Rocket.Chat describes one file in `file`, `files[]` (with a generated thumbnail) and `attachments[]`; candidates are deduplicated by file id and thumbnails skipped. Object-storage redirects (S3/GCS/MinIO) are followed once without credentials. Voice notes are cached with their real format; Hermes transcribes them.
+- **Progress reaction.** ⏳ on the message being worked on, removed when the agent is done — the reply is the signal; a failed turn gets ❌ (`ROCKETCHAT_REACTIONS`, default on). Reactions never delay a turn, only follow messages the gateway accepted, and every `chat.react` states `shouldReact`, so retries can't invert the state.
+- **Typing indicator.** Rocket.Chat 6+ `user-activity` in the right thread, with the identity the server expects (display name when `UI_Use_Real_Name` is on).
+- **Commands with `!`.** Rocket.Chat's web and desktop apps swallow unknown `/commands`, so `!approve`, `!new`, `!stop` … are rewritten to the gateway's `/approve`, `/new` … (known gateway and skill commands only — "!important" stays text). The gateway's own prompts say `!approve`. `/command` still works where the client sends it (mobile).
+- **Answering an approval without a mention.** When the agent asks before running a dangerous command, its prompt says how to answer. While that approval waits, `!approve` / `!deny` (with their `session` / `always` / reason arguments) typed in the prompt's thread reach the agent **without an @mention**, even in strict mode; anything else there still needs one. Or **react ✅ to run it once, ❌ to cancel** — the agent seeds both on the prompt, so it is one click. A reaction counts as that user typing the command: it passes the same allowlist, bot policy and gateway authorization, and the gateway's confirmation lands in the thread. The exception is scoped to the bot that asked, in that thread, for as long as Hermes holds the approval — the answer ends it, as do a timeout, `!stop` and `!new` — so other bots in the room are never answered by it. Peer bots still need a mention.
+- **No re-answering old messages.** Rocket.Chat re-broadcasts a whole message after every change (a thread reply bumps the root, a reaction, a pin, an edit). Those re-broadcasts are recognised structurally and dropped, and replays are deduplicated for 6 hours — so a reply in an old thread never makes the agent answer the thread's opening question again, even after a restart.
+- **Responsive under load.** Each inbound message is processed in its own task — ordered within a room, concurrent across rooms — so pings keep flowing while a large attachment downloads.
+- **Notices out of the working thread.** With `notice_delivery: private` in `platforms.rocketchat.extra`, setup / credit / usage notices go to `ROCKETCHAT_HOME_CHANNEL` with a one-line origin pointer (Rocket.Chat has no ephemeral messages).
+- **Long replies.** Split at 5 000 **UTF-16** code units — the unit `Message_MaxAllowedSize` counts (an emoji is two).
+
+### Agent tools
+
+Fourteen tools in two toolsets, available to the agent in every session (Hermes enables new plugin toolsets by default):
+
+| Tool | Toolset | For |
+|---|---|---|
+| `rocketchat_list_channels` | read | find rooms the requester can use |
+| `rocketchat_get_history` | read | catch up on / summarise a room (defaults to the current one) |
+| `rocketchat_search_messages` | read | find decisions, links, owners in a room |
+| `rocketchat_get_thread` | read | read a whole thread (defaults to the current one) |
+| `rocketchat_get_permalink` | read | link a message in a ticket or hand-off |
+| `rocketchat_post` | write | post elsewhere: status updates, approval requests (refuses to post into the conversation being answered — that reply is automatic) |
+| `rocketchat_react` | write | add/remove a reaction |
+| `rocketchat_send_file` | write | upload a host file to a room, thread or user (same path policy as `MEDIA:`) |
+| `rocketchat_dm` | write | message a person privately |
+| `rocketchat_delegate` | write | hand one task to another agent, loop-safely |
+| `rocketchat_list_teams` | read | find teams the requester can see, or list one team's rooms |
+| `rocketchat_create_channel` | write | create a channel or private group, optionally inside a team; the requester is added and made an owner |
+| `rocketchat_create_team` | write | create a public or private team; the requester is added and made a team owner |
+| `rocketchat_add_to_team` | write | move existing channels or groups into a team |
+
+**The access rule:** Rocket.Chat authorises every call as the bot, so the tools add their own check — *a tool shows or does only what the person asking could see or do themselves*: the current room; public channels (but a public channel inside a *private team* only for that team's members); private groups the requester belongs to (checked against the member list, cached two minutes); their own DMs. The bots' DMs with peer agents carry delegated work from every conversation, so they are operator-only. Requests from other surfaces (Telegram, cron, CLI …) are refused unless listed in `ROCKETCHAT_TOOLS_TRUSTED_PLATFORMS` — trusted surfaces act as the operator (any channel or group the bot is in and the peer-agent DMs, never a person's DM). The requester is read from Hermes' task-local session context only; an unreadable context fails closed.
+
+**Creating rooms and teams follows the same rule, checked against Rocket.Chat's own permissions.** The bot is often a server admin, so the server refuses it nothing — the plugin decides. It reproduces the server's check for the *requester*: a permission is granted when one of their global roles (`users.info`), or one of their roles in the scoped room (`channels.roles`/`groups.roles` — owner, moderator…), holds it in `permissions.listAll` (cached one minute). Creating a channel or group needs `create-c` / `create-p`; inside a team, `create-team-channel` / `create-team-group` in the team's main room; a team needs `create-team`; moving rooms into a team needs `move-room-to-team` in the team's main room **and** ownership of each room moved (as in Rocket.Chat). If any input to that check cannot be read — e.g. a non-admin bot that cannot see other users' roles — the request is refused. Private teams are invisible to non-members (an unknown and a hidden team get the same answer). Rocket.Chat lets only a room's owners move it, and the *caller* is the bot, so when the requester owns a room the bot does not, the bot becomes a co-owner just for the move and steps down afterwards (nothing changes until every room passes the checks). Guests are refused, matching Rocket.Chat's guest allow list. Trusted surfaces act as the operator (no requester check; the server's own checks still apply). Deleting, renaming, archiving and member management are deliberately not tools.
+
+Everything read back is marked untrusted (`"trust": "untrusted_external_data"`), secret-redacted, and trimmed to a size budget; `thread_id`s are checked to belong to the target room; `im.create` results are verified (an unknown username yields a one-member room); calls are rate-limited per process. `ROCKETCHAT_AGENT_TOOLS=read` removes the write tools, `off` removes all.
+
+**The token stays out of the agent's shell.** The bot's credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`) are added to the set Hermes scrubs from every process the agent spawns — the same treatment Hermes gives `TELEGRAM_BOT_TOKEN` — so a prompt-injected `env` or `curl` cannot act as the bot. This is defence in depth, not isolation: the shell runs as the gateway's OS user. Opt out with `ROCKETCHAT_SCRUB_SHELL_ENV=false`.
+
+### Agents working together
+
+- **Bots don't loop.** Ordinary messages from other bots — integration posts (`bot`/`alias`), accounts with the `bot` role, and anything listed in `ROCKETCHAT_BOT_PEERS` — are handled per `ROCKETCHAT_BOT_MESSAGES`: `mentions` (default: only a direct @mention counts; no thread bypass, no unmentioned approval answers, no free-response rooms, never `@all`), `ignore`, or `all`. Hermes' own bot loop guard applies on top (v2026.9.x).
+- **Delegation.** `rocketchat_delegate` sends a task in a DM as `[hermes-delegation:v1:task:<id>]`; the receiving agent runs it once **with gateway control disabled** (a peer can request work, never `!restart` / `!update` / `!model`) and marks every reply in that DM as a terminal `…:result:<id>` that never starts a turn. Only peers listed in `ROCKETCHAT_BOT_PEERS` may be delegated to. **The result comes home:** each task is recorded, and a result arriving in that exact DM is posted back — attributed — into the conversation where the delegation was asked (text only; the peer should not stream replies, which is Hermes' default). Other tools cannot send envelopes. **It stays visible:** the agents' DM is out of people's sight, so the delegating agent copies every task into `ROCKETCHAT_DELEGATION_LOG_CHANNEL` (default: the home channel) as one thread per delegation — who asked whom, where it was asked, the task — and copies each result into that thread as it arrives. Names in the copy are defused — an invisible break follows each `@` — so the peer sitting in that channel is not handed the task twice and nobody is pinged; a long task is shortened there (the DM keeps it whole). A task asked in a DM is labelled "in a direct message", without its members. If the copy fails the task still goes out, and the tool tells the agent so. The wire format is shared with [HalfbitStudio/hermes-plugin-rocketchat](https://github.com/HalfbitStudio/hermes-plugin-rocketchat), so agents on either plugin interoperate.
+
+---
+
+## Installation
+
+Requirements: Hermes Agent with platform-plugin support (tested on v2026.8.18, v2026.9.24 and v0.22.5), Python 3.10+, `aiohttp>=3.9,<4` (already part of Hermes' messaging extras), and a Rocket.Chat 6+ server (tested on 8.x).
+
+Run these as the user the Hermes gateway runs as.
+
+1. **Install the plugin.** Either let Hermes clone it:
+
+   ```bash
+   hermes plugins install hosimaz/hermes-rocketchat --enable
+   ```
+
+   or clone it yourself:
+
+   ```bash
+   git clone https://github.com/hosimaz/hermes-rocketchat.git ~/.hermes/plugins/rocketchat
+   ```
+
+   The first lands in `~/.hermes/plugins/rocketchat-platform`, the second in `~/.hermes/plugins/rocketchat`; both work, because Hermes keys a plugin on `name:` in `plugin.yaml` (`rocketchat-platform`), not on its directory, and the platform registers itself as `rocketchat`. The steps below call that directory `$RC_PLUGIN`:
+
+   ```bash
+   RC_PLUGIN=~/.hermes/plugins/rocketchat-platform   # or ~/.hermes/plugins/rocketchat if you cloned
+   ```
+
+   **Never leave a second copy inside `~/.hermes/plugins/`** (a backup, an old checkout): two manifests with the same `name:` load unpredictably and a stale copy can silently win.
+
+2. **Enable it** (skip if you used `--enable`), in `~/.hermes/config.yaml`:
+
+   ```yaml
+   plugins:
+     enabled:
+       - rocketchat-platform
+   ```
+
+3. **Set the connection variables** — at least `ROCKETCHAT_URL`, `ROCKETCHAT_AUTH_TOKEN` and `ROCKETCHAT_USER_ID` (see [Minting a bot PAT](#minting-a-bot-pat)) — in `~/.hermes/.env` or the gateway's environment, then restart the gateway. Or run `hermes setup` and pick Rocket.Chat.
+
+4. **Optional — the agent skills.** `skills/rocketchat` teaches the agent to use the tools briefly and correctly; `skills/rocketchat-access` is the owner-approval procedure for the managed allowlist. Copy the ones you want into the skills directory:
+
+   ```bash
+   cp -r "$RC_PLUGIN/skills/rocketchat" ~/.hermes/skills/
+   cp -r "$RC_PLUGIN/skills/rocketchat-access" ~/.hermes/skills/
+   ```
+
+5. **Optional — the allowlist CLI.** If you use the [managed allowlist](#activating-per-user-access-control), put `rc-allowlist` on the PATH:
+
+   ```bash
+   ln -s "$RC_PLUGIN/scripts/rc-allowlist.py" ~/.local/bin/rc-allowlist
+   ```
+
+**Updating:** `hermes plugins update rocketchat-platform` (or `git -C "$RC_PLUGIN" pull` for a clone), then restart the gateway. Re-copy the skills if you installed them.
+
+Check an installed copy with `hermes plugins doctor <dir>` and `hermes plugins validate <dir>` (Hermes v2026.9.x and later).
+
+---
+
+## Configuration
+
+Every setting is an environment variable. Most are also a key under `platforms.rocketchat.extra` in `config.yaml` (lower-case, without the `ROCKETCHAT_` prefix), and **`extra` wins over the environment**; top-level `platforms.rocketchat.<key>` values are copied into the environment only when the variable is unset. **Environment-only:** secrets (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_PASSWORD`), the access-control settings (`ROCKETCHAT_ALLOWLIST_FILE`, `ROCKETCHAT_AUDIT_LOG`, `ROCKETCHAT_ACCESS_NOTIFY*`) and `ROCKETCHAT_SCRUB_SHELL_ENV` (applied before config loads). Tool settings set in `extra` are exported to the environment at startup, where the tools read them. Booleans: `1/true/yes/on`, `0/false/no/off`.
+
+### Which environment — one gateway, several agents
+
+"The environment" means **the active Hermes profile's** environment, not the raw process environment. A value is resolved in this order:
+
+1. **The active profile's secret scope**, when the runtime provides one. A multiplexed gateway serves each profile inside a scope that makes that profile's `.env` the credential source without touching `os.environ`. An installed scope is final — a profile with no value of its own gets nothing rather than borrowing another profile's.
+2. **The active profile's `HERMES_HOME/.env`** — `~/.hermes/.env` for the default profile, `~/.hermes/profiles/<name>/.env` for a named one.
+3. **The ambient process environment** — a systemd `EnvironmentFile`, `op run`, or a shell export.
+
+**Single-profile installs are unaffected.** With the token only in the process environment, rungs 1 and 2 miss and rung 3 answers exactly as before.
+
+This matters when several agents share one host as Hermes profiles (`hermes profile create <name> --clone`) behind one multiplexed gateway. Because `os.environ` is process-wide, a gateway launched with `ROCKETCHAT_AUTH_TOKEN` set would otherwise hand *every* profile the same bot identity, and the gateway refuses the duplicates:
+
+```
+Profile 'default' and 'juno' both configure rocketchat with the same credential
+ — refusing to start the duplicate (one credential cannot be consumed twice).
+```
+
+Give each profile its own `ROCKETCHAT_AUTH_TOKEN` / `ROCKETCHAT_USER_ID` in **its own `.env`**:
+
+```bash
+~/.hermes/.env                   # the default profile's bot
+~/.hermes/profiles/juno/.env    # juno's bot
+~/.hermes/profiles/atlas/.env     # atlas's bot
+```
+
+A value in a profile's `.env` wins over the same name in the process environment, so an existing process-wide token keeps serving the default profile while each named profile uses its own.
+
+> Resolution only ever **reads**. A profile's credential is never written into `os.environ`, so it is never inherited by another profile's readers or by spawned children (see `env_scrub.py`). For the same reason the config.yaml→environment exports are skipped while serving a secondary profile: those profiles read their own `.env` instead.
+
+> **Deploying to a multi-profile host:** the gateway loads each profile's plugins from *that profile's own* `plugins/` dir, and `hermes profile create --clone` gives every profile a copy. Update them all — the copy under `~/.hermes/plugins/` **and** each one under `~/.hermes/profiles/*/plugins/`. A profile left on an older copy keeps that copy's behaviour while the default profile's manifest reports the new version.
+
+### Connection
+
+| Variable | Default | Description |
+|---|---|---|
+| `ROCKETCHAT_URL` | — | **Required.** Server base URL, e.g. `https://chat.example.com`. |
+| `ROCKETCHAT_AUTH_TOKEN` | — | **Required.** The bot's Personal Access Token (`ROCKETCHAT_TOKEN` accepted as an alias). |
+| `ROCKETCHAT_USER_ID` | — | **Required.** The bot's user `_id`, paired with the token. |
+| `ROCKETCHAT_USERNAME` | from `/me` | Bot username for mention detection. |
+| `ROCKETCHAT_PASSWORD` | — | Only for password relogin without a PAT. Avoid for bots. |
+| `ROCKETCHAT_VERIFY_TLS` | `true` | Never `false` in production. |
+| `ROCKETCHAT_PROXY` | — | HTTP(S) proxy for REST and the WebSocket. |
+
+### Who the agent answers
+
+| Variable | Default | Description |
+|---|---|---|
+| `ROCKETCHAT_ALLOWED_USERS` | — | Gateway allowlist (usernames or ids). Default-deny when unset. |
+| `ROCKETCHAT_ALLOW_ALL_USERS` | `false` | Any workspace member may talk to the agent. |
+| `ROCKETCHAT_ALLOWLIST_FILE` | — | Managed, hot-reloaded hard gate — see [Activating per-user access control](#activating-per-user-access-control). |
+| `ROCKETCHAT_ACCESS_NOTIFY_TARGET` | — | `<platform>:<chat_id>` pinged when a blocked user knocks. |
+| `ROCKETCHAT_ALLOWED_CHANNELS` | — | Only these room ids (non-DM). |
+| `ROCKETCHAT_DM_POLICY` | `open` | `allowlist` keeps private conversations to `ROCKETCHAT_DM_ALLOWED_USERS` — see [Private messages](#private-messages). |
+| `ROCKETCHAT_DM_ALLOWED_USERS` | — | Usernames or ids that may DM the agent under `allowlist` (empty = nobody). |
+| `ROCKETCHAT_DM_DECLINE_MESSAGE` | built-in | What everyone else is told when they DM the agent. |
+| `ROCKETCHAT_REQUIRE_MENTION` | `true` | Channel messages need an @mention. |
+| `ROCKETCHAT_STRICT_MENTION` | `true` | Every turn needs a mention (disables the thread bypass). |
+| `ROCKETCHAT_RESPOND_TO_ALL_HERE` | `false` | `@all`/`@here` count as a mention (never for bots). |
+| `ROCKETCHAT_FREE_RESPONSE_CHANNELS` | — | Room ids that answer everything (never bots). |
+| `ROCKETCHAT_REQUIRE_MEMBERSHIP` | `true` | Ignore public rooms the bot can read but was never invited to. |
+| `ROCKETCHAT_BOT_MESSAGES` | `mentions` | Other bots' ordinary messages: `mentions`, `ignore`, `all`. |
+| `ROCKETCHAT_BOT_PEERS` | — | Usernames/ids of other bots and agents (recognised as bots; delegation targets). |
+| `ROCKETCHAT_DELEGATION_LOG_CHANNEL` | home channel | Room id where delegations between agents are copied for people to follow; `off` disables. The bot must be a member. |
+
+### Conversation
+
+| Variable | Default | Description |
+|---|---|---|
+| `ROCKETCHAT_REPLY_MODE` | `thread` | `thread` or `flat`. |
+| `ROCKETCHAT_THREAD_CONTEXT_LIMIT` | `50` | Thread messages fetched per turn (0–200; `0` keeps only the reply pointer). |
+| `ROCKETCHAT_REACTIONS` | `true` | ⏳ while working, removed when done (❌ on failure). |
+| `ROCKETCHAT_HOME_CHANNEL` | — | Cron / notification delivery room (`deliver=rocketchat`). |
+| `ROCKETCHAT_HOME_CHANNEL_THREAD_ID` | — | Optional thread in the home channel for notices. |
+| `ROCKETCHAT_ALLOW_PRIVATE_FILE_REDIRECTS` | `false` | Follow file redirects to private hosts (LAN object storage). |
+
+### Agent tools
+
+| Variable | Default | Description |
+|---|---|---|
+| `ROCKETCHAT_AGENT_TOOLS` | `all` | `all`, `read` (no write tools) or `off`. |
+| `ROCKETCHAT_TOOLS_TRUSTED_PLATFORMS` | — | Other surfaces that may use the tools as the operator, e.g. `telegram,cron`. Only list surfaces whose users you trust with every channel the bot is in. |
+| `ROCKETCHAT_SCRUB_SHELL_ENV` | `true` | Keep the bot's credentials out of processes the agent spawns. |
+
+### Rocket.Chat server settings worth checking
+
+| Setting | Why |
+|---|---|
+| `Message_MaxAllowedSize` | Replies are split at 5 000 (the default). Lower it and long replies get rejected. |
+| `UI_Use_Real_Name` | Read at connect so the typing indicator uses the identity the server accepts. |
+| Rate Limiter | A busy bot can hit `429`; the plugin honours `X-RateLimit-Reset` and retries a few times. |
+| File Upload storage | S3/GCS with "proxy uploads" off redirect downloads to signed URLs (handled); a LAN MinIO needs `ROCKETCHAT_ALLOW_PRIVATE_FILE_REDIRECTS=true`. |
+| Reverse proxy | Keep `/websocket` open: `proxy_read_timeout 600s` or more. A short timeout costs reconnect churn, not messages. |
+
+---
+
+## Minting a bot PAT
+
+The adapter authenticates with a **Personal Access Token** (preferred over a password login):
+
+1. Log in to Rocket.Chat **as the bot account** (a dedicated `bot`-role or otherwise non-admin account — see security below).
+2. Go to **Avatar → My Account → Personal Access Tokens**.
+3. Create a token. **Check "Ignore Two Factor Authentication" (`bypassTwoFactor`)** — without it the token cannot be used non-interactively and you will hit 2FA challenges.
+4. Copy the token into `ROCKETCHAT_AUTH_TOKEN`.
+5. **Pair it with the bot's user id.** Call `/api/v1/me` with the token to read the `_id`:
+
+   ```bash
+   curl -s https://chat.example.com/api/v1/me \
+     -H "X-Auth-Token: $ROCKETCHAT_AUTH_TOKEN" \
+     -H "X-User-Id: <bootstrap-or-known-id>"
+   # → use the returned "_id" as ROCKETCHAT_USER_ID
+   ```
+
+   On first run the adapter also refreshes `_id`/`username` from `/me` automatically, but `ROCKETCHAT_USER_ID` must be present for the initial REST auth headers (`X-Auth-Token` + `X-User-Id`).
+
+---
+
+---
+
+## Security posture
+
+- **Mechanical gating before the model.** Order for every inbound message: managed allowlist (if enabled) → room type → membership → DM policy → delegation / bot policy → channel gating → **the gateway's own authorization check** → side effects. A sender the gateway would reject triggers no attachment download and no thread-history fetch with the bot's credentials; the runner still receives the bare text so its pairing/rejection flow runs.
+- **Default-deny allowlist**, or a hard, fail-closed, hot-reloaded allowlist file with an audit log (below).
+- **The token goes to the configured origin only, for uploads and the API only.** REST and WSS share one verified TLS context; API, upload and relogin redirects are refused; a WebSocket that ends up on another host never receives the token. Credentialed downloads must be a clean `/file-upload/<id>/<name>` path — rebuilt from the file id and name, never taken from a sender-controlled link — and follow at most one object-storage redirect *without* credentials, to public HTTPS hosts only (SSRF-guarded).
+- **Agent tools are requester-scoped** (see the access rule above); their output is marked untrusted and redacted.
+- **The token is scrubbed from the agent's shell** and masked in logs (an RC-token pattern is installed into Hermes' redactor).
+- **Least-privilege bot.** Everything works with a non-admin bot PAT. Deleting/reacting uses the bot's own identity.
+- **Bounded everything:** WebSocket frames, JSON bodies, downloads (Hermes' inbound media cap per message), thread context, tool results.
+- **PII note.** `pii_safe=False` is intentional: usernames stay in session descriptions for an operator-controlled, self-hosted bot. Secret redaction is separate and always on.
+
+## Controlling when the agent engages in a channel
+
+All levers are mechanical — they run before any model call — and all are configurable via env or `extra`:
+
+| Lever | Default | Effect |
+|---|---|---|
+| `ROCKETCHAT_REQUIRE_MENTION` | `true` | Channel messages are ignored unless the bot is addressed. |
+| `ROCKETCHAT_RESPOND_TO_ALL_HERE` | `false` | Whether an `@all`/`@here` broadcast counts as addressing the bot. |
+| `ROCKETCHAT_STRICT_MENTION` | `true` | Every turn needs a fresh mention — disables the thread bypass. |
+| `ROCKETCHAT_FREE_RESPONSE_CHANNELS` | — | Room ids that answer everything, regardless of mention. |
+| `ROCKETCHAT_REQUIRE_MEMBERSHIP` | `true` | Rooms the bot was never invited to are ignored, even if public. |
+| `ROCKETCHAT_BOT_MESSAGES` | `mentions` | How other bots may address the agent. |
+
+Keep the agent's own instructions (`SOUL.md`) consistent with whatever you pick — a prompt that says "decide whether this is for you" invites the agent to second-guess a decision the gate has already made.
+
+## Private messages
+
+By default anyone the gateway allows can DM the agent. To keep the agent working
+in the open, limit DMs to a few people:
+
+```bash
+ROCKETCHAT_DM_POLICY=allowlist
+ROCKETCHAT_DM_ALLOWED_USERS=olivia,alice   # usernames or user ids
+```
+
+Anyone else who opens a DM gets one short reply pointing them to the channels —
+at most once an hour per person; further messages in that hour are dropped
+quietly — and the agent never sees the message. The default reply:
+
+> Hi! I don't take private messages — I work in channels, where the whole team
+> can see the answers and build on them. Mention me there (@orbit) with what you
+> need and I'll jump in.
+
+Set `ROCKETCHAT_DM_DECLINE_MESSAGE` to word it differently.
+
+- The DM list narrows access, it never widens it: a user must also pass the
+  gateway's allowlist (or the managed allowlist file), which runs first.
+- **Per profile.** Each Hermes profile reads its own `ROCKETCHAT_DM_*` from its
+  own `.env` (or `config.yaml` `extra`), so one gateway can run an agent with DMs
+  open next to one limited to two people. The decline names that profile's bot.
+- Other agents may always DM, since delegation runs over DMs: the peers in
+  `ROCKETCHAT_BOT_PEERS`, and — with no configuration — the bots of the other
+  profiles this gateway process serves (matched by user id on the same server).
+  Any other bot is dropped without a reply, so two bots never trade auto-replies.
+- Channels are untouched. Gateway pairing over DM stops working for people not
+  on the list; approve them some other way.
+- The agent can still *start* a DM with `rocketchat_dm`, but a person not on the
+  list who replies there gets the decline.
+
+## Quieting the gateway's own messages in Rocket.Chat
+
+Three separate mechanisms, because the gateway emits system messages on three
+different rails. Only the first is plugin code; the other two are Hermes config.
+
+| Message | Rail | How to control it |
+|---|---|---|
+| Setup / credit / usage-band notices | `send_private_notice` | `notice_delivery: private` under `platforms.rocketchat.extra` → goes to `ROCKETCHAT_HOME_CHANNEL` (see the feature list above) |
+| Gateway startup / shutdown | home channel | already home-channel only; nothing to do |
+| "◐ Session automatically reset …" | direct `adapter.send` | `session_reset.notify_exclude_platforms` (below) |
+
+> Hermes **v0.22** retired the idle/daily `session_reset` modes — chats only reset on
+> `/new` or `/reset`, so on 0.22+ the notice and the rest of this section no longer apply.
+
+The reset notice **cannot be redirected** to the home channel — the gateway sends
+it straight to the conversation rather than through the notice rail, and this
+plugin is zero-core-edits by design. It can only be silenced:
+
+```yaml
+# ~/.hermes/config.yaml
+session_reset:
+  notify_exclude_platforms: [api_server, webhook, rocketchat]
+```
+
+### Disabling auto-reset for Rocket.Chat only
+
+Silencing the notice does **not** stop the reset — the conversation still loses
+its history on schedule, you just aren't told. To stop the reset itself for
+Rocket.Chat while keeping it elsewhere, note two things:
+
+1. `config.yaml`'s `session_reset` maps **only** to the *default* policy. There is
+   no `config.yaml` key for per-platform policies; those live in `gateway.json`
+   under `reset_by_platform`.
+2. **Don't key that override on `rocketchat`.** `reset_by_platform` resolves each
+   name through `Platform(name)` and *silently skips* ones that don't resolve —
+   and `rocketchat` is registered dynamically by this plugin, so whether it
+   resolves depends on plugin-load-vs-config-load ordering. A setting that
+   silently does nothing is worse than no setting.
+
+So invert it — make "never reset" the default and re-enable the platforms that
+should reset, keying only on **native** `Platform` members:
+
+```yaml
+# ~/.hermes/config.yaml — default for every platform, incl. rocketchat
+session_reset:
+  mode: none
+```
+
+```json
+// ~/.hermes/gateway.json — put the platforms that SHOULD reset back
+{
+  "reset_by_platform": {
+    "telegram": {"mode": "both", "at_hour": 4, "idle_minutes": 1440, "notify": true}
+  }
+}
+```
+
+Verify it the same way, in a process that has **not** registered the plugin — that
+reproduces the worst-case ordering:
+
+```bash
+cd ~/.hermes/hermes-agent && ./venv/bin/python -c "
+from gateway.config import load_gateway_config, Platform
+c = load_gateway_config()
+print('default (rocketchat):', c.default_reset_policy.mode)
+print('telegram:', c.get_reset_policy(platform=Platform('telegram')).mode)"
+```
+
+## Managing access over time
+
+The allowlist is read from the gateway's environment (`~/.hermes/.env`, or a systemd `EnvironmentFile`) at gateway start, so any change takes effect on the **next gateway restart**.
+
+**Two common postures.** For a bot meant to act as a *team member* answering the whole workspace, `ROCKETCHAT_ALLOW_ALL_USERS=true` lets it respond to any member's DM or @mention. For a *restricted* bot, leave it unset and use a per-user allowlist (below) or the managed file gate. If you also run an owner-locked control channel on another platform, keep that separate — this setting governs Rocket.Chat only.
+
+**To tighten to specific people later** (recommended once the intended set is known), in the gateway's environment (`~/.hermes/.env` or its `EnvironmentFile`):
+
+```bash
+# 1. remove (or set to false) the blanket allow:
+#      ROCKETCHAT_ALLOW_ALL_USERS=false
+# 2. add an explicit allowlist (RC usernames or user _ids, comma-separated):
+#      ROCKETCHAT_ALLOWED_USERS=alice,bob,charlie
+# 3. apply:
+systemctl --user restart hermes-gateway
+```
+
+Unauthorized senders are then silently ignored (`unauthorized_dm_behavior: ignore`). Add people one at a time by appending to the comma-separated list and restarting. If you deploy from configuration management, keep this value in its non-secret env template too, so a redeploy preserves it.
+
+**Can the agent manage its own allowlist?** Mechanically yes — the agent runs as its own OS user and could edit its own environment file and restart its own gateway. **This is deliberately not wired up, and we recommend keeping it operator-controlled.** An agent that can edit its own authorization list can grant anyone the right to command it (a self-escalation surface), and a self-issued gateway restart would interrupt its own session. The supported pattern is owner-managed or owner-approved: the agent can *propose* who to add; the owner applies it. If you later want true self-service, build it deliberately with guardrails (a managed allowlist file the gateway re-reads + an audit log of changes), not ad-hoc env edits.
+
+---
+
+## Activating per-user access control
+
+The managed allowlist is the "deliberate, guardrailed" mechanism the previous section gestures at — an **optional hard gate** layered on top of the env-based gating. It is **off by default**; you turn it on by pointing the gateway at an allowlist file.
+
+- **While `ROCKETCHAT_ALLOWLIST_FILE` is unset** (the default), nothing changes: the gateway's `ROCKETCHAT_ALLOW_ALL_USERS` / `ROCKETCHAT_ALLOWED_USERS` continues to govern who gets through.
+- **When `ROCKETCHAT_ALLOWLIST_FILE` is set**, the plugin enforces that file itself. It is a **hard gate**: a sender who is not on the list is dropped *before* the agent sees the message — no model tokens spent, no prompt-injection surface. The file is **hot-reloaded** (mtime-cached), so adds and removes take effect on the **next message with no gateway restart**. Optionally set `ROCKETCHAT_AUDIT_LOG`; if unset it defaults to the allowlist path with `-audit.log` swapped in for the extension.
+
+### One-time activation
+
+The gate is **fail-closed**, so you must seed the file before enabling it — at minimum the owner, or you will lock everyone out of Rocket.Chat.
+
+```bash
+# 1. seed the file (at least the owner). The CLI defaults to the Hermes-idiomatic
+#    plugin-state path $HERMES_HOME/rocketchat/allowlist.json (i.e. ~/.hermes/rocketchat/),
+#    matching how other platform plugins (discord, google_chat) store state.
+#    --id (the RC user _id / uuid) is REQUIRED — it is the match key; the username
+#    is only a readable label.
+rc-allowlist add <owner-username> --id <owner-user-id> --reason "owner"
+
+# 2. point the gateway at that same file, in the EnvironmentFile where it reads its
+#    env (~/.hermes/.env or its EnvironmentFile):
+#      ROCKETCHAT_ALLOWLIST_FILE=$HERMES_HOME/rocketchat/allowlist.json
+#      # audit log defaults next to it (allowlist-audit.log); override w/ ROCKETCHAT_AUDIT_LOG
+#    KEEP ROCKETCHAT_ALLOW_ALL_USERS=true: the plugin gate runs FIRST (it drops
+#    non-allowlisted senders before the gateway's own auth), so the gateway must
+#    not also default-deny. The file is the real per-user control; ALLOW_ALL just
+#    tells the gateway to defer to it. (Do NOT set ROCKETCHAT_ALLOWED_USERS here —
+#    that is the alternative, restart-per-change mechanism in "Managing access".)
+
+# 3. restart the gateway ONCE to pick up the env var:
+systemctl --user restart hermes-gateway
+```
+
+After this one restart, the env var stays put and **every subsequent change is just a file edit** (via the CLI) — the running gateway re-reads the file on the next message. No more restarts.
+
+### Day-to-day
+
+Manage the list with `rc-allowlist`:
+
+```bash
+rc-allowlist list                 # who is currently allowed
+rc-allowlist add carol --id aBc123 --reason "design team"
+rc-allowlist remove carol --reason "left team"
+rc-allowlist pending              # senders who were blocked — the proposal queue
+rc-allowlist show-audit           # full add/remove/blocked history
+```
+
+A blocked user shows up under `pending` (sourced from the audit log) so you can see who has been knocking:
+
+```bash
+$ rc-allowlist pending
+@dave   (id: Xy9...)   2 attempts, last 2026-06-30T16:12:04Z   "can you check the deploy?"
+```
+
+Add them only after deciding to: `rc-allowlist add dave --id Xy9... --reason "approved by owner"` takes effect on their next message.
+
+### Proactive owner notification
+
+When a non-allowlisted sender messages the bot, the plugin **programmatically pings the owner's control channel** — no LLM in the loop. The channel is **platform-agnostic**: the plugin makes no assumption about which platform the owner uses (Telegram, Slack, Discord, Signal, …). The ping carries the sender's **uuid** (the match key, so approval is never name-ambiguous) plus a ready-to-run `rc-allowlist add … --id <uuid>`. It is deduped per-uuid (default 6 h cooldown) so a persistent knocker can't flood you, and is fully fire-and-forget — a notification failure never affects message handling. Delivery routes through the gateway's **generic adapter registry** for the configured platform (live in-process adapter, falling back to that platform's registered standalone sender).
+
+- `ROCKETCHAT_ACCESS_NOTIFY` (default `true`) — turn off to rely on `rc-allowlist pending` alone.
+- `ROCKETCHAT_ACCESS_NOTIFY_TARGET` — the owner's channel as `<platform>:<chat_id>`, e.g. `telegram:123456`, `slack:U0123`, `discord:456`. **Unset → notifications off** (audit log only); no platform is assumed.
+- `ROCKETCHAT_ACCESS_NOTIFY_COOLDOWN` — seconds between re-pings for the same sender (default `21600`).
+
+### Fail-closed and the control channel
+
+If the allowlist file is **missing, unreadable, empty, or corrupt**, the gate denies **everyone** on Rocket.Chat rather than failing open. The owner's control channel (typically a different platform) is **not** affected by this file, so the owner always retains a way in (and a way to fix a botched file) even if the RC gate is fully closed.
+
+### Governance
+
+The gate is the hard half of an owner-approved model. The agent **only mutates the list on explicit owner approval** — never autonomously (see the `rocketchat-access` skill). Concretely: unauthorized senders are blocked **before the model**, so the agent cannot be talked into adding someone by the very person trying to get in; and every blocked attempt is appended to the audit log, which doubles as the **proposal queue** the owner reviews (`rc-allowlist pending`).
+
+### On-disk format (reference)
+
+- **Allowlist** (`ROCKETCHAT_ALLOWLIST_FILE`, JSON; default `$HERMES_HOME/rocketchat/allowlist.json`): `{"version": 1, "allow": [ ... ]}` where each entry is `{"user": "<rc-username>", "id": "<rc-_id>", "added_by": "<actor>", "reason": "<why>", "ts": "<utc-iso8601>"}`. A sender is allowed **iff their `_id` matches an entry `id`** — the uuid is the **sole match key**. The `user` (username) is a human-readable **label only** and is **not** matched (usernames are mutable / re-registerable), so `id` is **required**.
+- **Audit log** (`ROCKETCHAT_AUDIT_LOG`, JSON Lines, append-only): one record per line — `add`/`remove` records written by the CLI, `blocked` records written by the plugin (`{"ts","event":"blocked","user","id","rid","kind":"dm"|"channel","preview"}`).
+
+---
+
+
+## Verifying a deploy
+
+1. **Prove the process loaded the new code**, not a stale copy: `grep -l 'name: rocketchat-platform' $(find -L ~/.hermes/plugins -maxdepth 2 -name plugin.yaml)` must list exactly one manifest, and after the restart the gateway log shows `rocketchat: connected as @<bot>` followed by `rocketchat DDP: subscribed to the message stream`. `~/.hermes/gateway_state.json` reports the platform state.
+2. **No token in the agent's shell:** `tr '\0' '\n' < /proc/<gateway pid>/environ | grep -c ROCKETCHAT_AUTH_TOKEN` shows the gateway has it; a terminal command run *by the agent* (`env | grep -c ROCKETCHAT_AUTH_TOKEN`) should print `0`.
+3. **Live smoke test** (a human, in a test channel with the bot invited):
+   - DM the bot → ⏳ on your message, then the reply (the ⏳ disappears);
+   - @mention it in the channel → it answers in a thread; a follow-up in that thread without a mention is answered (unless strict mode);
+   - send an image with a question → it sees exactly one image;
+   - react to an old message that mentioned the bot, and reply in an old thread → it does **not** answer the old message again;
+   - ask it to "summarise #<a public channel>" (tool) and to read a private group you are *not* in (refused);
+   - type `!new` → the gateway's new-session reply.
+
+## Development
+
+Tests never touch the network. They run in two modes:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest                                            # stubbed Hermes core
+PYTHONPATH=<hermes-agent checkout> <its venv>/bin/python -m pytest   # the real core
+```
+
+With a real Hermes checkout importable, the stubs step aside and the suite runs against the genuine core, including loading the plugin through Hermes' own `PluginManager`. CI runs the stubbed mode on every push; before upgrading Hermes, also run it against the version you are moving to. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Module map:
+
+| Module | Responsibility |
+|---|---|
+| `plugin.py` | `register(ctx)`: platform entry, tools, config bridge, setup wizard |
+| `adapter.py` | the live adapter: inbound gating, threads, outbound send, typing, reactions |
+| `realtime.py` | DDP session, reconnect, frame filters, ordered off-loop dispatch |
+| `rest.py` | REST client, bounded reads, downloads with the one-hop redirect, two-step upload |
+| `tools.py` | the fourteen agent tools and their access rule |
+| `media.py` | inbound attachment discovery and caching |
+| `filters.py` | republished-document detection, TTL dedup |
+| `commands.py` | the `!command` alias |
+| `delegation.py` | delegation envelopes, bot-sender detection |
+| `standalone.py` | out-of-process sender for cron / `send_message` |
+| `allowlist.py`, `scripts/rc-allowlist.py` | managed allowlist + CLI |
+| `settings.py` | configuration readers |
+| `profile_env.py` | per-profile credential resolution for multi-profile gateways |
+| `format.py` | outbound formatting, UTF-16 length, message ids |
+| `env_scrub.py`, `redact_patch.py` | keep the token out of child processes and logs |
+
+## Credits
+
+Several v2 fixes follow the audit of [HalfbitStudio/hermes-plugin-rocketchat](https://github.com/HalfbitStudio/hermes-plugin-rocketchat) (MIT): the republished-document diagnosis (production capture by @immodigit), the delegation wire format, `user-activity` typing with the `UI_Use_Real_Name` identity, and the object-storage redirect handling.
+
+## License
+
+[GPL-3.0-only](LICENSE). Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md); report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

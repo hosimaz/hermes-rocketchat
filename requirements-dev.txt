@@ -1,0 +1,3 @@
+# Test dependencies only — at runtime the plugin uses Hermes' own environment.
+aiohttp>=3.9,<4
+pytest>=8.3
