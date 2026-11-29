@@ -157,7 +157,10 @@ class RocketChatAllowlist:
         u = u or {}
         key = str(u.get("_id") or u.get("username") or "?")
         now = time.monotonic()
-        if now - self._last_block_log.get(key, 0.0) < self._block_log_interval:
+        last = self._last_block_log.get(key)
+        # ``last is None``, not a 0.0 default: monotonic time is small right
+        # after boot, and ``now - 0.0`` would rate-limit the first record.
+        if last is not None and now - last < self._block_log_interval:
             return
         if len(self._last_block_log) > _BLOCK_LOG_MAX_KEYS:
             self._last_block_log.clear()

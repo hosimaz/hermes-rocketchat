@@ -132,7 +132,10 @@ class RocketChatDDP:
         self._run_task: Optional[asyncio.Task] = None
         self._method_id = 0
         self._stream_ready = False
-        self._serving_since = 0.0  # loop time the current session started serving
+        # Loop time the current session started serving; None until it does.
+        # Never 0.0 as a sentinel: the loop clock is monotonic, and a host that
+        # booted minutes ago has small (even sub-hour) readings.
+        self._serving_since: Optional[float] = None
 
         self._dedup = TTLDedup()
         self._room_type_cache: Dict[str, str] = {}
@@ -272,7 +275,7 @@ class RocketChatDDP:
 
     def _served_seconds(self) -> float:
         """How long the last session served (0 if it never got to serve)."""
-        if self._serving_since <= 0.0:
+        if self._serving_since is None:
             return 0.0
         try:
             return max(0.0, asyncio.get_running_loop().time() - self._serving_since)
@@ -310,9 +313,9 @@ class RocketChatDDP:
         if self._proxy and self._proxy.startswith(("http://", "https://")):
             connect_kwargs["proxy"] = self._proxy
 
-        served_start = 0.0
+        served_start: Optional[float] = None
         self._stream_ready = False
-        self._serving_since = 0.0
+        self._serving_since = None
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.ws_connect(self._ws_url, **connect_kwargs) as ws:
@@ -328,7 +331,7 @@ class RocketChatDDP:
         finally:
             self._ws = None
             self._stream_ready = False
-        if served_start <= 0.0:
+        if served_start is None:
             return 0.0
         return max(0.0, asyncio.get_running_loop().time() - served_start)
 

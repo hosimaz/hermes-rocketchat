@@ -1,5 +1,19 @@
 # Changelog — Rocket.Chat plugin
 
+## 2.5.1 — 2026-11-29
+
+### Fixed
+- **Right after a host boots, the first blocked sender went unrecorded and the
+  owner was not notified.** The audit-log and owner-ping cooldowns treated
+  "never seen" as monotonic time 0, and monotonic time is small for a while
+  after boot, so the first event looked like it was still inside its cooldown.
+- **On a recently booted host the DDP client could give up reconnecting.** A
+  session that started serving within the first hour after boot was taken for
+  one that never served, so long-lived sessions ending in errors did not reset
+  the backoff and the connection eventually reported itself exhausted.
+- The test suite runs from a standalone checkout and again with a simulated
+  fresh-boot clock in CI.
+
 ## 2.5.0 — 2026-11-28
 
 ### Added

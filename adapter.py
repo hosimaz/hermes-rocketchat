@@ -422,7 +422,9 @@ class RocketChatAdapter(BasePlatformAdapter):
             if not uid:
                 return
             now = time.monotonic()
-            if now - self._notified.get(uid, 0.0) < self._notify_cooldown:
+            last = self._notified.get(uid)
+            # Not a 0.0 default: monotonic time is small right after boot.
+            if last is not None and now - last < self._notify_cooldown:
                 return
             if len(self._notified) > 1000:
                 self._notified.clear()

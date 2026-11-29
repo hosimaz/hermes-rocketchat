@@ -22,3 +22,5 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest
+      - name: python -m pytest (monotonic clock near zero, as on a fresh boot)
+        run: python -m pytest -p _fresh_boot

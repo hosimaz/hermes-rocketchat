@@ -257,7 +257,7 @@ def test_immediate_failures_still_exhaust_and_report(run_async, make_ddp):
     ddp = make_ddp(set_fatal=lambda code, msg: fatal.append(code))
 
     async def fail_fast():
-        ddp._serving_since = 0.0
+        ddp._serving_since = None
         raise ConnectionError("connection refused")
 
     ddp._connect_and_serve = fail_fast
