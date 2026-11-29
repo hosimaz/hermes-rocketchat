@@ -192,9 +192,11 @@ def delegation_log_channel(extra: Optional[Mapping[str, Any]] = None) -> str:
 BOT_MESSAGE_POLICIES = frozenset({"ignore", "mentions", "all"})
 
 # Values for ROCKETCHAT_DM_POLICY: who may hold a private (DM) conversation with
-# the agent. "open" — everyone the gateway allows; "allowlist" — only the users
-# in ROCKETCHAT_DM_ALLOWED_USERS (an empty list means nobody). See the README.
-DM_POLICIES = frozenset({"open", "allowlist"})
+# the agent. "admins" (default) — Rocket.Chat server admins plus the users in
+# ROCKETCHAT_DM_ALLOWED_USERS; "allowlist" — only those users (an empty list
+# means nobody); "open" — everyone the gateway allows. Peer agents may always DM
+# (delegation runs over DMs). See the README.
+DM_POLICIES = frozenset({"admins", "allowlist", "open"})
 
 # Values for ROCKETCHAT_AGENT_TOOLS.
 AGENT_TOOL_MODES = frozenset({"all", "read", "off"})

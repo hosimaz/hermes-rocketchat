@@ -103,7 +103,7 @@ In any channel the agent is invited to, write `@agent-1 hello`. You should see �
 
 ## Who can talk to the agent
 
-**By default, nobody.** Until you say who is allowed, the agent ignores everyone. Pick one of three ways. Each applies **everywhere**: in channels and in private messages.
+**By default, nobody.** Until you say who is allowed, the agent ignores everyone. Pick one of three ways. Each applies **everywhere**: in channels and in private messages. (Private messages have one more rule on top: [by default only admins](#private-messages-on-limited-or-off).)
 
 ### Option A: a short list of people (simplest)
 
@@ -169,21 +169,28 @@ With this set, the agent ignores every other channel, even when mentioned. It al
 
 ## Private messages: on, limited, or off
 
-By default, anyone who is allowed to talk to the agent can also message it privately. Many teams prefer the agent to work **in the open**, where everyone can see the answers and learn from them.
+**By default, private messages are off for everyone except Rocket.Chat admins.** The agent works **in the open**, in channels, where everyone can see the answers and learn from them. People with the `admin` role in Rocket.Chat can still message it privately, so the owner keeps a private line. You don't need to set anything for this.
 
-**Turn private messages off for everyone:**
+**Let a few more people message it privately too** (admins still can):
+
+```bash
+ROCKETCHAT_DM_ALLOWED_USERS=alice,bob
+```
+
+**Only the people you list, not even admins:**
 
 ```bash
 ROCKETCHAT_DM_POLICY=allowlist
-ROCKETCHAT_DM_ALLOWED_USERS=
+ROCKETCHAT_DM_ALLOWED_USERS=alice     # leave empty to turn private messages off completely
 ```
 
-**Allow only a few people (for example, the owner):**
+**Everyone who is allowed to talk to the agent may message it privately:**
 
 ```bash
-ROCKETCHAT_DM_POLICY=allowlist
-ROCKETCHAT_DM_ALLOWED_USERS=alice
+ROCKETCHAT_DM_POLICY=open
 ```
+
+To tell who is an admin, the agent's account must be able to see other users' roles. If the agent itself is a Rocket.Chat admin, that works automatically. If not, either give its role the `view-full-other-user-info` permission, or simply list the admins in `ROCKETCHAT_DM_ALLOWED_USERS`. If the agent cannot see roles, nobody gets in by being an admin (it never guesses), and the gateway log says so.
 
 Anyone else who messages the agent privately gets one short, friendly reply (at most once an hour) pointing them to the channels, and the agent never reads the message. Change that reply with `ROCKETCHAT_DM_DECLINE_MESSAGE="Please ask me in #help instead."`
 
@@ -226,7 +233,7 @@ The agent still sees **the whole thread** when it answers, including messages th
 
 Copy one into `~/.hermes/.env`, change the names and room IDs, and restart.
 
-**A quiet helper for a small group.** It answers only its owners, only when mentioned, and no private chats except the owner's:
+**A quiet helper for a small group.** It answers only its two owners, only when mentioned, and only `alice` can message it privately:
 
 ```bash
 ROCKETCHAT_ALLOWED_USERS=alice,bob
@@ -235,13 +242,11 @@ ROCKETCHAT_DM_ALLOWED_USERS=alice
 ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
 ```
 
-**A team member for the whole company.** Anyone can mention it, it keeps the conversation going in threads, and all work happens in the open:
+**A team member for the whole company.** Anyone can mention it, it keeps the conversation going in threads, and all work happens in the open (private messages stay admin-only, the default):
 
 ```bash
 ROCKETCHAT_ALLOW_ALL_USERS=true
 ROCKETCHAT_STRICT_MENTION=false
-ROCKETCHAT_DM_POLICY=allowlist
-ROCKETCHAT_DM_ALLOWED_USERS=
 ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
 ```
 
@@ -431,8 +436,8 @@ A value in a profile's `.env` wins over the same name in the process environment
 | `ROCKETCHAT_ALLOWLIST_FILE` | — | Managed, hot-reloaded hard gate — see [Activating per-user access control](#activating-per-user-access-control). |
 | `ROCKETCHAT_ACCESS_NOTIFY_TARGET` | — | `<platform>:<chat_id>` pinged when a blocked user knocks. |
 | `ROCKETCHAT_ALLOWED_CHANNELS` | — | Only these room ids (non-DM). |
-| `ROCKETCHAT_DM_POLICY` | `open` | `allowlist` keeps private conversations to `ROCKETCHAT_DM_ALLOWED_USERS` — see [Private messages](#private-messages). |
-| `ROCKETCHAT_DM_ALLOWED_USERS` | — | Usernames or ids that may DM the agent under `allowlist` (empty = nobody). |
+| `ROCKETCHAT_DM_POLICY` | `admins` | Who may DM the agent: `admins` (Rocket.Chat server admins plus `ROCKETCHAT_DM_ALLOWED_USERS`), `allowlist` (only that list) or `open` (everyone the gateway allows) — see [Private messages](#private-messages). |
+| `ROCKETCHAT_DM_ALLOWED_USERS` | — | Usernames or ids that may DM the agent under `admins` or `allowlist` (empty under `allowlist` = nobody). |
 | `ROCKETCHAT_DM_DECLINE_MESSAGE` | built-in | What everyone else is told when they DM the agent. |
 | `ROCKETCHAT_REQUIRE_MENTION` | `true` | Channel messages need an @mention. |
 | `ROCKETCHAT_STRICT_MENTION` | `true` | Every turn needs a mention (disables the thread bypass). |
@@ -525,13 +530,24 @@ Keep the agent's own instructions (`SOUL.md`) consistent with whatever you pick 
 
 ## Private messages
 
-By default anyone the gateway allows can DM the agent. To keep the agent working
-in the open, limit DMs to a few people:
+`ROCKETCHAT_DM_POLICY` decides who may hold a private conversation with the
+agent:
+
+| Policy | Who may DM |
+|---|---|
+| `admins` (default) | users with Rocket.Chat's global `admin` role, plus `ROCKETCHAT_DM_ALLOWED_USERS` |
+| `allowlist` | only `ROCKETCHAT_DM_ALLOWED_USERS` (empty = nobody) |
+| `open` | everyone the gateway allows |
 
 ```bash
-ROCKETCHAT_DM_POLICY=allowlist
 ROCKETCHAT_DM_ALLOWED_USERS=alice,bob   # usernames or user ids
 ```
+
+The admin check reads the sender's roles with `users.info`, which needs the bot
+to see other users' roles (`view-full-other-user-info`; a server-admin bot has
+it). It fails closed: if roles cannot be read, being an admin does not let
+anyone in, and the gateway logs a warning once. Answers are cached for five
+minutes, so a role change takes up to that long to apply.
 
 Anyone else who opens a DM gets one short reply pointing them to the channels —
 at most once an hour per person; further messages in that hour are dropped
@@ -547,7 +563,7 @@ Set `ROCKETCHAT_DM_DECLINE_MESSAGE` to word it differently.
   gateway's allowlist (or the managed allowlist file), which runs first.
 - **Per profile.** Each Hermes profile reads its own `ROCKETCHAT_DM_*` from its
   own `.env` (or `config.yaml` `extra`), so one gateway can run an agent with DMs
-  open next to one limited to two people. The decline names that profile's bot.
+  open next to one limited to admins. The decline names that profile's bot.
 - Other agents may always DM, since delegation runs over DMs: the peers in
   `ROCKETCHAT_BOT_PEERS`, and — with no configuration — the bots of the other
   profiles this gateway process serves (matched by user id on the same server).

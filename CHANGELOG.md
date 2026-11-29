@@ -1,5 +1,22 @@
 # Changelog — Rocket.Chat plugin
 
+## 2.7.0 — 2026-11-29
+
+### Changed
+- **Private messages are off by default, except for Rocket.Chat admins.**
+  The new default `ROCKETCHAT_DM_POLICY=admins` lets users with the global
+  `admin` role DM the agent, plus anyone in `ROCKETCHAT_DM_ALLOWED_USERS`;
+  everyone else gets the short pointer to the channels. Peer agents may still
+  DM (delegation runs over DMs). The admin check reads roles with
+  `users.info`, is cached for five minutes and fails closed.
+- `plugin.yaml` names the author in full.
+
+### Upgrade notes
+- To keep the old behaviour (anyone the gateway allows may DM), set
+  `ROCKETCHAT_DM_POLICY=open`.
+- If the bot is not a server admin, give its role `view-full-other-user-info`
+  or list the admins in `ROCKETCHAT_DM_ALLOWED_USERS`; otherwise no one can DM.
+
 ## 2.6.0 — 2026-11-29
 
 ### Changed

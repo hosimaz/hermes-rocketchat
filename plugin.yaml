@@ -1,12 +1,12 @@
 name: rocketchat-platform        # plugin id; the platform registers as "rocketchat"
 label: Rocket.Chat
 kind: platform                   # REQUIRED — gateway adapter
-version: 2.6.0
+version: 2.7.0
 description: >
   Rocket.Chat gateway adapter for Hermes Agent (DDP realtime + REST), with
   requester-scoped agent tools, loop-safe agent delegation and a managed
   user allowlist.
-author: hosimaz                  # the maintainer — never "Hermes Agent"
+author: Hossein Mazrooei          # the maintainer — never "Hermes Agent"
 provides_tools:
   - rocketchat_list_channels
   - rocketchat_get_history
@@ -65,11 +65,11 @@ optional_env:                    # UI-only; the README table is the full referen
     prompt: "Access-request notify target"
     password: false
   - name: ROCKETCHAT_DM_POLICY
-    description: "Who may DM the agent: open (default) | allowlist (only ROCKETCHAT_DM_ALLOWED_USERS)."
-    prompt: "DM policy (open/allowlist)"
+    description: "Who may DM the agent: admins (default: Rocket.Chat admins + ROCKETCHAT_DM_ALLOWED_USERS) | allowlist (only ROCKETCHAT_DM_ALLOWED_USERS) | open."
+    prompt: "DM policy (admins/allowlist/open)"
     password: false
   - name: ROCKETCHAT_DM_ALLOWED_USERS
-    description: "Usernames or ids allowed to DM the agent when ROCKETCHAT_DM_POLICY=allowlist."
+    description: "Usernames or ids allowed to DM the agent (with the admins or allowlist policy)."
     prompt: "DM allowed users"
     password: false
   - name: ROCKETCHAT_DM_DECLINE_MESSAGE

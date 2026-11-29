@@ -860,6 +860,9 @@ def rc_config(make_config):
             "token": "pat_TESTTOKEN_aaaaaaaaaaaaaaaaaaaaaa",
             "user_id": "BOTUSERID01",
             "username": "agent-1",
+            # Most tests DM the agent as an ordinary user; the default policy
+            # (server admins only) has its own tests in test_inbound_gating.py.
+            "dm_policy": "open",
         }
     )
 

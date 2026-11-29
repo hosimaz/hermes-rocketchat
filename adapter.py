@@ -99,6 +99,8 @@ _THREAD_MEMORY_MAX = 512
 # A person refused a DM (ROCKETCHAT_DM_POLICY=allowlist) is told so at most once
 # per hour — their follow-ups in that hour are dropped quietly.
 _DM_DECLINE_COOLDOWN = 3600.0
+_ADMIN_CACHE_TTL = 300.0       # ROCKETCHAT_DM_POLICY=admins: a definite answer
+_ADMIN_CACHE_FAIL_TTL = 60.0   # ... and a failed lookup
 
 # Every Rocket.Chat adapter alive in this process. One multiplexed gateway serves
 # several Hermes profiles — one bot user each — so a DM from a sibling profile's
@@ -264,15 +266,19 @@ class RocketChatAdapter(BasePlatformAdapter):
             extra, "bot_messages", "ROCKETCHAT_BOT_MESSAGES", "mentions", BOT_MESSAGE_POLICIES
         )
         self._bot_peers = get_csv(extra, "bot_peers", "ROCKETCHAT_BOT_PEERS")
-        # Private conversations (see _dm_allowed). "allowlist" keeps DMs to a few
-        # named people; everyone else gets one short pointer to the channels.
-        self._dm_policy = get_choice(extra, "dm_policy", "ROCKETCHAT_DM_POLICY", "open", DM_POLICIES)
+        # Private conversations (see _dm_allowed). Off by default except for
+        # server admins ("admins"); "allowlist" keeps DMs to a few named people,
+        # "open" lets everyone in. Others get one short pointer to the channels.
+        self._dm_policy = get_choice(extra, "dm_policy", "ROCKETCHAT_DM_POLICY", "admins", DM_POLICIES)
         self._dm_allowed_users = frozenset(
             u.lstrip("@").casefold()
             for u in get_csv(extra, "dm_allowed_users", "ROCKETCHAT_DM_ALLOWED_USERS")
         )
         self._dm_decline_message = get_str(extra, "dm_decline_message", "ROCKETCHAT_DM_DECLINE_MESSAGE")
         self._dm_declined: "OrderedDict[str, float]" = OrderedDict()  # uid -> monotonic ts
+        # uid -> (monotonic ts, is a server admin) for ROCKETCHAT_DM_POLICY=admins
+        self._admin_cache: "OrderedDict[str, Tuple[float, bool]]" = OrderedDict()
+        self._warned_admin_roles = False
         self._reactions = get_bool(extra, "reactions", "ROCKETCHAT_REACTIONS", True)
         self._allow_private_file_redirects = get_bool(
             extra, "allow_private_file_redirects", "ROCKETCHAT_ALLOW_PRIVATE_FILE_REDIRECTS", False
@@ -764,7 +770,7 @@ class RocketChatAdapter(BasePlatformAdapter):
         #     delegation) may talk to the agent in a DM. A person gets a short
         #     pointer to the channels, at most once per cooldown; a bot gets
         #     nothing (two bots must never trade auto-replies).
-        if is_dm and not self._dm_allowed(u):
+        if is_dm and not await self._dm_allowed(u):
             logger.info(
                 "rocketchat: declined a DM from @%s (ROCKETCHAT_DM_POLICY=%s)",
                 u.get("username") or u.get("_id"), self._dm_policy,
@@ -1070,14 +1076,15 @@ class RocketChatAdapter(BasePlatformAdapter):
     # ------------------------------------------------------------------ #
     # private conversations (ROCKETCHAT_DM_POLICY)
     # ------------------------------------------------------------------ #
-    def _dm_allowed(self, u: Dict[str, Any]) -> bool:
+    async def _dm_allowed(self, u: Dict[str, Any]) -> bool:
         """Whether this sender may talk to the agent in a DM.
 
-        Open policy: everyone (the gateway's allowlist still decides). Allowlist
-        policy: users named in this profile's ROCKETCHAT_DM_ALLOWED_USERS by
-        username or id, plus other agents — the peers in ROCKETCHAT_BOT_PEERS and
-        the bots of sibling profiles served by this process — since delegation
-        runs over DMs.
+        ``open``: everyone (the gateway's allowlist still decides). ``allowlist``:
+        users named in this profile's ROCKETCHAT_DM_ALLOWED_USERS by username or
+        id. ``admins`` (the default): those users plus Rocket.Chat server admins.
+        Under both, other agents may DM too — the peers in ROCKETCHAT_BOT_PEERS
+        and the bots of sibling profiles served by this process — since
+        delegation runs over DMs.
         """
         if self._dm_policy == "open":
             return True
@@ -1088,7 +1095,44 @@ class RocketChatAdapter(BasePlatformAdapter):
                 return True
         if self._is_sibling_agent(uid):
             return True
-        return is_bot_sender({"u": {"_id": uid, "username": u.get("username")}}, self._bot_peers)
+        if is_bot_sender({"u": {"_id": uid, "username": u.get("username")}}, self._bot_peers):
+            return True
+        if self._dm_policy == "admins":
+            return await self._is_server_admin(uid)
+        return False
+
+    async def _is_server_admin(self, uid: str) -> bool:
+        """Whether ``uid`` holds Rocket.Chat's global ``admin`` role. Fails closed.
+
+        Read with ``users.info`` (the bot needs ``view-full-other-user-info`` to
+        see other users' roles; a server-admin bot has it). A definite answer is
+        cached for five minutes, a failed lookup for one, so a stranger writing
+        repeatedly does not cost a REST call per message.
+        """
+        if not uid or uid == self._bot_user_id:
+            return False
+        now = time.monotonic()
+        hit = self._admin_cache.get(uid)
+        if hit is not None and now < hit[0]:
+            return hit[1]
+        answer, ttl = False, _ADMIN_CACHE_FAIL_TTL
+        try:
+            rest = self._rest
+            status, body = await rest.get_raw("users.info", {"userId": uid}) if rest else (0, {})
+            roles = (body.get("user") or {}).get("roles") if status == 200 else None
+            if isinstance(roles, list):
+                answer, ttl = "admin" in roles, _ADMIN_CACHE_TTL
+            elif not self._warned_admin_roles:
+                self._warned_admin_roles = True
+                logger.warning(
+                    "rocketchat: cannot read users' roles, so no admin can DM the agent "
+                    "(ROCKETCHAT_DM_POLICY=admins). Give the bot view-full-other-user-info, "
+                    "or list the admins in ROCKETCHAT_DM_ALLOWED_USERS."
+                )
+        except Exception as exc:  # never let a lookup break inbound handling
+            logger.debug("rocketchat: admin lookup failed (%s)", type(exc).__name__)
+        _remember_bounded(self._admin_cache, uid, _THREAD_MEMORY_MAX, (now + ttl, answer))
+        return answer
 
     def _is_sibling_agent(self, uid: str) -> bool:
         """Whether ``uid`` is the bot of another profile this process serves.

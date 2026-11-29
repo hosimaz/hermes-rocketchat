@@ -496,9 +496,67 @@ def _declines(a):
     return [p for p in a._rest.posts if p[0] == "chat.sendMessage"]
 
 
-def test_dms_stay_open_by_default(run_async, rc_config):
-    a = _adapter(rc_config, chat_type="dm")
-    assert a._dm_policy == "open"
+def _with_roles(a, roles_by_uid, status=200):
+    """users.info answers: ``roles_by_uid[uid]`` (None = roles not readable)."""
+    a.role_lookups = []
+
+    async def get_raw(path, params=None):
+        assert path == "users.info"
+        uid = params["userId"]
+        a.role_lookups.append(uid)
+        roles = roles_by_uid.get(uid)
+        user = {"_id": uid} if roles is None else {"_id": uid, "roles": roles}
+        return status, {"success": status == 200, "user": user}
+
+    a._rest.get_raw = get_raw
+    return a
+
+
+def _default_dm_adapter(make_config, **extra):
+    """An adapter whose DM policy is left at the shipped default."""
+    a = _adapter(make_config(extra={
+        "url": "https://chat.example.com", "token": "pat_TESTTOKEN_aaaaaaaaaaaaaaaaaaaaaa",
+        "user_id": "BOTUSERID01", **extra,
+    }), chat_type="dm")
+    return a
+
+
+def test_dms_are_admin_only_by_default(run_async, make_config):
+    a = _with_roles(_default_dm_adapter(make_config), {"USER7": ["user"], "ADMIN1": ["user", "admin"]})
+    assert a._dm_policy == "admins"
+    run_async(a._handle_inbound(_msg(text="hi")))                      # USER7: not an admin
+    assert a.handled_events == [] and len(_declines(a)) == 1
+    run_async(a._handle_inbound(_msg(_id="M2", uid="ADMIN1", text="hi")))
+    assert len(a.handled_events) == 1
+
+
+def test_admins_policy_also_admits_the_dm_list(run_async, make_config):
+    a = _with_roles(_default_dm_adapter(make_config, dm_allowed_users=["alice"]), {"USER7": ["user"]})
+    run_async(a._handle_inbound(_msg(text="hi")))                      # alice, by username
+    assert len(a.handled_events) == 1
+    assert a.role_lookups == []                                         # the list answers first
+
+
+def test_unreadable_roles_fail_closed(run_async, make_config):
+    a = _with_roles(_default_dm_adapter(make_config), {"ADMIN1": None})  # bot cannot see roles
+    run_async(a._handle_inbound(_msg(uid="ADMIN1", text="hi")))
+    assert a.handled_events == []
+    b = _with_roles(_default_dm_adapter(make_config), {"ADMIN1": ["admin"]}, status=403)
+    run_async(b._handle_inbound(_msg(uid="ADMIN1", text="hi")))
+    assert b.handled_events == []
+
+
+def test_admin_lookup_is_cached(run_async, make_config):
+    a = _with_roles(_default_dm_adapter(make_config), {"USER7": ["user"], "ADMIN1": ["admin"]})
+    for i in range(3):
+        run_async(a._handle_inbound(_msg(_id=f"S{i}", text="hi")))
+        run_async(a._handle_inbound(_msg(_id=f"A{i}", uid="ADMIN1", text="hi")))
+    assert sorted(a.role_lookups) == ["ADMIN1", "USER7"]
+    assert len(a.handled_events) == 3
+
+
+def test_open_policy_lets_everyone_dm(run_async, make_config):
+    a = _default_dm_adapter(make_config, dm_policy="open")
     run_async(a._handle_inbound(_msg(text="hi")))
     assert len(a.handled_events) == 1
 
@@ -632,7 +690,7 @@ def test_each_profile_reads_its_own_dm_policy(monkeypatch, tmp_path, make_config
     )
     assert (agent1._dm_policy, agent1._dm_allowed_users) == ("allowlist", frozenset({"erin"}))
     assert (agent5._dm_policy, agent5._dm_allowed_users) == ("allowlist", frozenset({"erin", "grace"}))
-    assert agent4._dm_policy == "open"
+    assert agent4._dm_policy == "admins"  # nothing set: the default
 
 
 def test_decline_names_the_profiles_own_bot(run_async, monkeypatch, tmp_path, make_config):
