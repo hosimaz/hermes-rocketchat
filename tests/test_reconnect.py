@@ -255,7 +255,7 @@ def test_rest_relogin_on_401_swaps_token_and_retries(run_async, make_rest):
 
     rest_factory, calls = make_rest
     token_cell = ["OLD_TOKEN"]
-    rest = rest_factory(routes, token_cell=token_cell, username="orbit", password="pw")
+    rest = rest_factory(routes, token_cell=token_cell, username="agent-1", password="pw")
 
     status, body = run_async(rest.post_raw("chat.sendMessage", {"message": {"_id": "x"}}))
     assert status == 200
@@ -291,7 +291,7 @@ def test_rest_relogin_failure_returns_401(run_async, make_rest):
         "chat.sendMessage": FakeResponse(401, {"error": "Unauthorized"}),
     }
     rest_factory, calls = make_rest
-    rest = rest_factory(routes, token_cell=["OLD"], username="orbit", password="wrong")
+    rest = rest_factory(routes, token_cell=["OLD"], username="agent-1", password="wrong")
     status, _ = run_async(rest.post_raw("chat.sendMessage", {"message": {}}))
     assert status == 401  # relogin failed -> original 401 surfaced, no loop
 

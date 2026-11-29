@@ -66,7 +66,7 @@ def _adapter(rc_config, chat_type="channel"):
     a._ddp = _StubDDP(chat_type)
     a._rest = _REST()
     a._bot_user_id = "BOTUSERID01"
-    a._bot_username = "orbit"
+    a._bot_username = "agent-1"
     a._strict_mention = False  # these tests exercise the thread bypass
     a.handled_events = []
 
@@ -83,7 +83,7 @@ def _adapter(rc_config, chat_type="channel"):
 def test_unjoined_public_room_is_ignored(run_async, rc_config):
     a = _adapter(rc_config)
     meta = {"roomParticipant": False, "roomType": "c", "roomName": "random"}
-    run_async(a._handle_inbound(_msg(text="@orbit hi"), meta))
+    run_async(a._handle_inbound(_msg(text="@agent-1 hi"), meta))
     assert a.handled_events == []
 
 
@@ -91,7 +91,7 @@ def test_membership_requirement_can_be_disabled(run_async, rc_config):
     a = _adapter(rc_config)
     a._require_membership = False
     meta = {"roomParticipant": False, "roomType": "c", "roomName": "random"}
-    run_async(a._handle_inbound(_msg(text="@orbit hi"), meta))
+    run_async(a._handle_inbound(_msg(text="@agent-1 hi"), meta))
     assert len(a.handled_events) == 1
 
 
@@ -105,7 +105,7 @@ def test_unknown_room_type_drops_instead_of_guessing(run_async, rc_config):
 def test_room_name_comes_from_stream_metadata(run_async, rc_config):
     a = _adapter(rc_config)
     meta = {"roomParticipant": True, "roomType": "c", "roomName": "ops"}
-    run_async(a._handle_inbound(_msg(text="@orbit hi"), meta))
+    run_async(a._handle_inbound(_msg(text="@agent-1 hi"), meta))
     assert a.handled_events[0].source.chat_name == "ops"
     assert a._rest.room_info_calls == []  # no REST round trip
     assert a._ddp.calls == [("ROOM1", meta)]
@@ -162,19 +162,19 @@ def test_delegation_results_never_start_a_turn(run_async, rc_config):
 
 def test_envelopes_are_plain_text_in_channels(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel")
-    text = "@orbit " + build_envelope(RESULT, DID, "x")
+    text = "@agent-1 " + build_envelope(RESULT, DID, "x")
     run_async(a._handle_inbound(_msg(text=text)))
     assert len(a.handled_events) == 1
     assert a.handled_events[0].allow_gateway_control is True
 
 
 def test_delegated_task_from_a_bot_peer_is_accepted(run_async, rc_config, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     a = RocketChatAdapter(rc_config)
     b = _adapter(rc_config, chat_type="dm")
     b._bot_peers = a._bot_peers
     msg = _msg(text=build_envelope(TASK, DID, "check the deploy"))
-    msg["u"]["username"] = "nova"
+    msg["u"]["username"] = "agent-2"
     run_async(b._handle_inbound(msg))
     assert b.handled_events[0].text == "check the deploy"
     assert b.handled_events[0].source.is_bot is True
@@ -184,11 +184,11 @@ def test_delegated_task_from_a_bot_peer_is_accepted(run_async, rc_config, monkey
 # bot policy
 # --------------------------------------------------------------------------- #
 def test_peer_bot_plain_dm_is_ignored(run_async, rc_config, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     a = _adapter(rc_config, chat_type="dm")
-    a._bot_peers = frozenset({"nova"})
+    a._bot_peers = frozenset({"agent-2"})
     msg = _msg(text="thanks!")
-    msg["u"]["username"] = "nova"
+    msg["u"]["username"] = "agent-2"
     run_async(a._handle_inbound(msg))
     assert a.handled_events == []
 
@@ -229,13 +229,13 @@ def test_bang_command_reaches_the_gateway_as_slash(run_async, rc_config, known_c
 
 def test_mention_then_bang_command_in_a_channel(run_async, rc_config, known_commands):
     a = _adapter(rc_config, chat_type="channel")
-    run_async(a._handle_inbound(_msg(text="@orbit !new")))
+    run_async(a._handle_inbound(_msg(text="@agent-1 !new")))
     assert a.handled_events[0].text == "/new"
 
 
 def test_dm_addressee_prefix_does_not_hide_a_command(run_async, rc_config, known_commands):
     a = _adapter(rc_config, chat_type="dm")
-    run_async(a._handle_inbound(_msg(text="@orbit /stop")))
+    run_async(a._handle_inbound(_msg(text="@agent-1 /stop")))
     assert a.handled_events[0].text == "/stop"
     assert a.handled_events[0].message_type == MessageType.COMMAND
 
@@ -267,7 +267,7 @@ class _Runner:
 def test_unauthorized_sender_gets_text_only_dispatch(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel")
     a.gateway_runner = _Runner(False)
-    msg = _msg(text="@orbit look", tmid="ROOT1", file={"_id": "F1", "name": "x.png", "type": "image/png"})
+    msg = _msg(text="@agent-1 look", tmid="ROOT1", file={"_id": "F1", "name": "x.png", "type": "image/png"})
     run_async(a._handle_inbound(msg))
     ev = a.handled_events[0]
     assert ev.media_urls in ([], None)
@@ -280,7 +280,7 @@ def test_unauthorized_sender_gets_text_only_dispatch(run_async, rc_config):
 def test_authorized_sender_gets_the_full_pipeline(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel")
     a.gateway_runner = _Runner(True)
-    msg = _msg(text="@orbit look", tmid="ROOT1", file={"_id": "F1", "name": "x.png", "type": "image/png"})
+    msg = _msg(text="@agent-1 look", tmid="ROOT1", file={"_id": "F1", "name": "x.png", "type": "image/png"})
     run_async(a._handle_inbound(msg))
     ev = a.handled_events[0]
     assert ev.media_urls and ev.media_types == ["image/png"]
@@ -345,27 +345,27 @@ def ledger(monkeypatch):
 
 
 def test_result_is_posted_back_where_the_task_was_asked(run_async, rc_config, ledger):
-    ledger.record(DID, dm_room="DMPEER", peer="nova", origin_room="OPS", origin_thread="T1")
+    ledger.record(DID, dm_room="DMPEER", peer="agent-2", origin_room="OPS", origin_thread="T1")
     a = _adapter(rc_config, chat_type="dm")
     msg = _msg(rid="DMPEER", text=build_envelope(RESULT, DID, "deploy is green"))
-    msg["u"]["username"] = "nova"
+    msg["u"]["username"] = "agent-2"
     run_async(a._handle_inbound(msg))
     assert a.handled_events == []                      # never a turn
     path, payload = a._rest.posts[-1]
     assert path == "chat.sendMessage"
     assert payload["message"]["rid"] == "OPS" and payload["message"]["tmid"] == "T1"
-    assert "@nova" in payload["message"]["msg"] and "deploy is green" in payload["message"]["msg"]
+    assert "@agent-2" in payload["message"]["msg"] and "deploy is green" in payload["message"]["msg"]
 
 
 def test_result_from_another_room_is_not_relayed(run_async, rc_config, ledger):
-    ledger.record(DID, dm_room="DMPEER", peer="nova", origin_room="OPS")
+    ledger.record(DID, dm_room="DMPEER", peer="agent-2", origin_room="OPS")
     a = _adapter(rc_config, chat_type="dm")
     run_async(a._handle_inbound(_msg(rid="SOMEOTHERDM", text=build_envelope(RESULT, DID, "fake"))))
     assert a._rest.posts == [] and a.handled_events == []
 
 
 def test_result_relay_does_not_need_the_peer_on_the_allowlist(run_async, rc_config, ledger):
-    ledger.record(DID, dm_room="DMPEER", peer="nova", origin_room="OPS")
+    ledger.record(DID, dm_room="DMPEER", peer="agent-2", origin_room="OPS")
     a = _adapter(rc_config, chat_type="dm")
 
     class _DenyAll:
@@ -425,14 +425,14 @@ def test_blocked_dm_or_mention_is_audited(run_async, rc_config):
     pings = []
     a._spawn_blocked_notification = lambda u, t: pings.append(t)
     run_async(a._handle_inbound(_msg(rid="DM9", text="hi"), {"roomParticipant": True, "roomType": "d"}))
-    run_async(a._handle_inbound(_msg(text="@orbit help"), {"roomParticipant": True, "roomType": "c"}))
+    run_async(a._handle_inbound(_msg(text="@agent-1 help"), {"roomParticipant": True, "roomType": "c"}))
     assert a._allowlist.blocked == [("DM9", True), ("ROOM1", False)]
     assert len(pings) == 2 and a.handled_events == []
 
 
 def test_mention_comma_command_is_a_command(run_async, rc_config, known_commands):
     a = _adapter(rc_config, chat_type="channel")
-    run_async(a._handle_inbound(_msg(text="@orbit, !new")))
+    run_async(a._handle_inbound(_msg(text="@agent-1, !new")))
     assert a.handled_events[0].text == "/new"
     assert a.handled_events[0].message_type == MessageType.COMMAND
 
@@ -534,7 +534,7 @@ def test_other_user_gets_one_decline_per_cooldown(run_async, rc_config):
     assert len(sent) == 1
     body = sent[0][1]["message"]
     assert body["rid"] == "ROOM1"
-    assert "@orbit" in body["msg"] and "channel" in body["msg"]
+    assert "@agent-1" in body["msg"] and "channel" in body["msg"]
 
 
 def test_decline_repeats_after_cooldown(run_async, rc_config):
@@ -577,7 +577,7 @@ def test_peer_agent_can_still_delegate_over_dm(run_async, rc_config):
 def test_dm_policy_does_not_touch_channels(run_async, rc_config):
     a = _dm_adapter(rc_config)
     a._ddp.chat_type = "channel"
-    run_async(a._handle_inbound(_msg(text="@orbit hi")))
+    run_async(a._handle_inbound(_msg(text="@agent-1 hi")))
     assert len(a.handled_events) == 1
     assert _declines(a) == []
 
@@ -618,61 +618,61 @@ def _profile_adapter(monkeypatch, home, env_body, make_config, *, uid, username)
 
 
 def test_each_profile_reads_its_own_dm_policy(monkeypatch, tmp_path, make_config):
-    orbit = _profile_adapter(
-        monkeypatch, tmp_path / "hermes", "ROCKETCHAT_DM_POLICY=allowlist\nROCKETCHAT_DM_ALLOWED_USERS=olivia\n",
-        make_config, uid="UID_ORBIT", username="orbit",
+    agent1 = _profile_adapter(
+        monkeypatch, tmp_path / "hermes", "ROCKETCHAT_DM_POLICY=allowlist\nROCKETCHAT_DM_ALLOWED_USERS=erin\n",
+        make_config, uid="UID_AGENT1", username="agent-1",
     )
-    vega = _profile_adapter(
-        monkeypatch, tmp_path / "hermes" / "profiles" / "vega",
-        "ROCKETCHAT_DM_POLICY=allowlist\nROCKETCHAT_DM_ALLOWED_USERS=olivia,marco\n",
-        make_config, uid="UID_VEGA", username="vega",
+    agent5 = _profile_adapter(
+        monkeypatch, tmp_path / "hermes" / "profiles" / "agent-5",
+        "ROCKETCHAT_DM_POLICY=allowlist\nROCKETCHAT_DM_ALLOWED_USERS=erin,grace\n",
+        make_config, uid="UID_AGENT5", username="agent-5",
     )
-    juno = _profile_adapter(
-        monkeypatch, tmp_path / "hermes" / "profiles" / "juno", "", make_config, uid="UID_JUNO", username="juno",
+    agent4 = _profile_adapter(
+        monkeypatch, tmp_path / "hermes" / "profiles" / "agent-4", "", make_config, uid="UID_AGENT4", username="agent-4",
     )
-    assert (orbit._dm_policy, orbit._dm_allowed_users) == ("allowlist", frozenset({"olivia"}))
-    assert (vega._dm_policy, vega._dm_allowed_users) == ("allowlist", frozenset({"olivia", "marco"}))
-    assert juno._dm_policy == "open"
+    assert (agent1._dm_policy, agent1._dm_allowed_users) == ("allowlist", frozenset({"erin"}))
+    assert (agent5._dm_policy, agent5._dm_allowed_users) == ("allowlist", frozenset({"erin", "grace"}))
+    assert agent4._dm_policy == "open"
 
 
 def test_decline_names_the_profiles_own_bot(run_async, monkeypatch, tmp_path, make_config):
-    vega = _profile_adapter(
-        monkeypatch, tmp_path / "vega", "ROCKETCHAT_DM_POLICY=allowlist\n", make_config,
-        uid="UID_VEGA", username="vega",
+    agent5 = _profile_adapter(
+        monkeypatch, tmp_path / "agent-5", "ROCKETCHAT_DM_POLICY=allowlist\n", make_config,
+        uid="UID_AGENT5", username="agent-5",
     )
-    run_async(vega._handle_inbound(_msg(uid="UID_MARCO")))
-    assert "@vega" in _declines(vega)[0][1]["message"]["msg"]
+    run_async(agent5._handle_inbound(_msg(uid="UID_GRACE")))
+    assert "@agent-5" in _declines(agent5)[0][1]["message"]["msg"]
 
 
 def test_sibling_profile_bot_may_dm_without_being_listed(run_async, monkeypatch, tmp_path, make_config):
-    orbit = _profile_adapter(
-        monkeypatch, tmp_path / "hermes", "", make_config, uid="UID_ORBIT", username="orbit",
+    agent1 = _profile_adapter(
+        monkeypatch, tmp_path / "hermes", "", make_config, uid="UID_AGENT1", username="agent-1",
     )
-    juno = _profile_adapter(
-        monkeypatch, tmp_path / "juno", "ROCKETCHAT_DM_POLICY=allowlist\n", make_config,
-        uid="UID_JUNO", username="juno",
+    agent4 = _profile_adapter(
+        monkeypatch, tmp_path / "agent-4", "ROCKETCHAT_DM_POLICY=allowlist\n", make_config,
+        uid="UID_AGENT4", username="agent-4",
     )
-    # Orbit's bot delegates to Juno over DM: through, not declined.
-    run_async(juno._handle_inbound(_msg(uid="UID_ORBIT", text=build_envelope(TASK, DID, "check the certs"))))
-    assert len(juno.handled_events) == 1
-    assert _declines(juno) == []
+    # Agent-1's bot delegates to Agent-4 over DM: through, not declined.
+    run_async(agent4._handle_inbound(_msg(uid="UID_AGENT1", text=build_envelope(TASK, DID, "check the certs"))))
+    assert len(agent4.handled_events) == 1
+    assert _declines(agent4) == []
     # A person still gets the decline.
-    run_async(juno._handle_inbound(_msg(_id="M2", uid="UID_ALICE")))
-    assert len(_declines(juno)) == 1
-    assert orbit  # keep the sibling alive for the WeakSet
+    run_async(agent4._handle_inbound(_msg(_id="M2", uid="UID_ALICE")))
+    assert len(_declines(agent4)) == 1
+    assert agent1  # keep the sibling alive for the WeakSet
 
 
 def test_sibling_on_another_server_is_a_stranger(run_async, monkeypatch, tmp_path, make_config):
     other = _profile_adapter(
-        monkeypatch, tmp_path / "other", "", make_config, uid="UID_ORBIT", username="orbit",
+        monkeypatch, tmp_path / "other", "", make_config, uid="UID_AGENT1", username="agent-1",
     )
     other._base_url = "https://chat.other.example"
-    juno = _profile_adapter(
-        monkeypatch, tmp_path / "juno", "ROCKETCHAT_DM_POLICY=allowlist\n", make_config,
-        uid="UID_JUNO", username="juno",
+    agent4 = _profile_adapter(
+        monkeypatch, tmp_path / "agent-4", "ROCKETCHAT_DM_POLICY=allowlist\n", make_config,
+        uid="UID_AGENT4", username="agent-4",
     )
-    run_async(juno._handle_inbound(_msg(uid="UID_ORBIT")))
-    assert juno.handled_events == []
+    run_async(agent4._handle_inbound(_msg(uid="UID_AGENT1")))
+    assert agent4.handled_events == []
     assert other
 
 
@@ -683,7 +683,7 @@ def _delegated(rc_config, *, log=True, origin="ROOM9"):
     from plugins.rocketchat.delegation import LEDGER
 
     a = _adapter(rc_config, chat_type="dm")
-    LEDGER.record(DID, dm_room="DM_PEER", peer="juno", origin_room=origin, origin_thread="ASK1",
+    LEDGER.record(DID, dm_room="DM_PEER", peer="agent-4", origin_room=origin, origin_thread="ASK1",
                   log_room="HOME" if log else "", log_thread="LOGROOT" if log else "")
     return a
 
@@ -691,11 +691,11 @@ def _delegated(rc_config, *, log=True, origin="ROOM9"):
 def test_result_is_copied_into_the_log_thread(run_async, rc_config):
     a = _delegated(rc_config)
     a._reply_mode = "flat"  # the log is threaded whatever the reply mode
-    run_async(a._handle_inbound(_msg(rid="DM_PEER", text=build_envelope(RESULT, DID, "certs ok, ask @marco"))))
+    run_async(a._handle_inbound(_msg(rid="DM_PEER", text=build_envelope(RESULT, DID, "certs ok, ask @grace"))))
     sent = [p[1]["message"] for p in a._rest.posts if p[0] == "chat.sendMessage"]
     log = next(m for m in sent if m["rid"] == "HOME")
     assert log["tmid"] == "LOGROOT"
-    assert "@⁠juno → @⁠orbit" in log["msg"] and "ask @⁠marco" in log["msg"]
+    assert "@⁠agent-4 → @⁠agent-1" in log["msg"] and "ask @⁠grace" in log["msg"]
     assert any(m["rid"] == "ROOM9" for m in sent)  # still relayed home
     assert a.handled_events == []  # never a turn
 

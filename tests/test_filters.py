@@ -34,7 +34,7 @@ def test_fresh_insert_is_not_a_republish():
         ("pinnedBy", {"_id": "U2"}),
         ("starred", [{"_id": "U2"}]),
         ("pinned", True),
-        ("reactions", {":eyes:": {"usernames": ["orbit"]}}),
+        ("reactions", {":eyes:": {"usernames": ["agent-1"]}}),
     ],
 )
 def test_structural_markers_flag_a_republish(field, value):
@@ -116,7 +116,7 @@ def test_ddp_layer_drops_a_republished_thread_root(run_async, make_ddp):
 
 def test_ddp_layer_drops_a_reaction_republish(run_async, make_ddp):
     ddp = make_ddp()
-    msg = _fresh(u={"_id": "U1", "username": "alice"}, reactions={":eyes:": {"usernames": ["orbit"]}})
+    msg = _fresh(u={"_id": "U1", "username": "alice"}, reactions={":eyes:": {"usernames": ["agent-1"]}})
     run_async(ddp._classify_and_dispatch(msg))
     run_async(ddp.drain())
     assert ddp._test_received == []

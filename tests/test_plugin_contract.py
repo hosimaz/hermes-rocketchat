@@ -59,11 +59,11 @@ def test_platform_hint_teaches_the_new_surface():
 def test_yaml_bridge_maps_every_documented_key(monkeypatch):
     for env in ("ROCKETCHAT_REQUIRE_MEMBERSHIP", "ROCKETCHAT_BOT_PEERS", "ROCKETCHAT_REACTIONS"):
         monkeypatch.delenv(env, raising=False)
-    _apply_yaml_config({}, {"require_membership": False, "bot_peers": ["nova", "pixel"], "reactions": True})
+    _apply_yaml_config({}, {"require_membership": False, "bot_peers": ["agent-2", "agent-3"], "reactions": True})
     import os
 
     assert os.environ["ROCKETCHAT_REQUIRE_MEMBERSHIP"] == "false"
-    assert os.environ["ROCKETCHAT_BOT_PEERS"] == "nova,pixel"
+    assert os.environ["ROCKETCHAT_BOT_PEERS"] == "agent-2,agent-3"
     assert os.environ["ROCKETCHAT_REACTIONS"] == "true"
 
 
@@ -205,12 +205,12 @@ def test_tool_settings_in_extra_reach_the_tools(monkeypatch, make_config):
         monkeypatch.delenv(env, raising=False)
     RocketChatAdapter(make_config(extra={
         "url": "https://chat.example.com", "agent_tools": "read",
-        "tools_trusted_platforms": ["telegram"], "bot_peers": ["nova"],
+        "tools_trusted_platforms": ["telegram"], "bot_peers": ["agent-2"],
     }))
     try:
         assert tools.tool_mode() == "read"
         assert tools.trusted_platforms() == frozenset({"telegram"})
-        assert os.environ["ROCKETCHAT_BOT_PEERS"] == "nova"
+        assert os.environ["ROCKETCHAT_BOT_PEERS"] == "agent-2"
     finally:
         for env in ("ROCKETCHAT_AGENT_TOOLS", "ROCKETCHAT_TOOLS_TRUSTED_PLATFORMS", "ROCKETCHAT_BOT_PEERS"):
             os.environ.pop(env, None)

@@ -38,7 +38,7 @@ def _adapter(rc_config):
     a = RocketChatAdapter(rc_config)
     a._rest = _REST()
     a._ddp = _DDP()
-    a._bot_username = "orbit"
+    a._bot_username = "agent-1"
     return a
 
 
@@ -59,12 +59,12 @@ def test_emoji_heavy_reply_is_split_within_the_server_limit(run_async, rc_config
 
 def test_typing_indicator_targets_the_thread(run_async, rc_config):
     a = _adapter(rc_config)
-    a._typing_name = "Orbit"
+    a._typing_name = "Agent-1"
     run_async(a.send_typing("ROOM1", {"thread_id": "ROOT1"}))
     run_async(a.stop_typing("ROOM1", {"thread_id": "ROOT1"}))
     assert a._ddp.activity == [
-        ("ROOM1", "Orbit", ["user-typing"], "ROOT1"),
-        ("ROOM1", "Orbit", [], "ROOT1"),
+        ("ROOM1", "Agent-1", ["user-typing"], "ROOT1"),
+        ("ROOM1", "Agent-1", [], "ROOT1"),
     ]
 
 
@@ -72,14 +72,14 @@ def test_typing_falls_back_to_username_and_flat_mode(run_async, rc_config):
     a = _adapter(rc_config)
     a._reply_mode = "flat"
     run_async(a.send_typing("ROOM1", {"thread_id": "ROOT1"}))
-    assert a._ddp.activity == [("ROOM1", "orbit", ["user-typing"], None)]
+    assert a._ddp.activity == [("ROOM1", "agent-1", ["user-typing"], None)]
 
 
-@pytest.mark.parametrize("real_name,expected", [(True, "Orbit Bot"), (False, "orbit"), (None, "orbit")])
+@pytest.mark.parametrize("real_name,expected", [(True, "Agent-1 Bot"), (False, "agent-1"), (None, "agent-1")])
 def test_typing_identity_follows_ui_use_real_name(run_async, rc_config, real_name, expected):
     a = _adapter(rc_config)
     a._rest = _REST(settings_value=real_name)
-    name = run_async(a._resolve_typing_name({"username": "orbit", "name": "Orbit Bot"}))
+    name = run_async(a._resolve_typing_name({"username": "agent-1", "name": "Agent-1 Bot"}))
     assert name == expected
 
 

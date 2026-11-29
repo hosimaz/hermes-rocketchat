@@ -10,7 +10,7 @@ gateway process.
 say — therefore handed *every* profile the same bot identity, whatever that
 profile's own ``.env`` said, and the runtime refused the duplicates:
 
-    Profile 'default' and 'juno' both configure rocketchat with the same
+    Profile 'default' and 'agent-4' both configure rocketchat with the same
     credential — refusing to start the duplicate.
 
 ``resolve`` is the env rung for every reader in ``settings.py``:

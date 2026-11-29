@@ -54,14 +54,14 @@ def test_bang_alias_is_inert_when_command_registry_is_unavailable(monkeypatch):
 @pytest.mark.parametrize(
     "text,expected",
     [
-        ("@orbit /new", "/new"),
-        ("@Orbit, !approve", "!approve"),
-        ("@orbit hello", "@orbit hello"),   # not a command: leave the text alone
+        ("@agent-1 /new", "/new"),
+        ("@Agent-1, !approve", "!approve"),
+        ("@agent-1 hello", "@agent-1 hello"),   # not a command: leave the text alone
         ("/new", "/new"),
     ],
 )
 def test_strip_leading_mention_only_exposes_commands(text, expected):
-    assert commands.strip_leading_mention(text, "orbit") == expected
+    assert commands.strip_leading_mention(text, "agent-1") == expected
 
 
 def test_envelope_round_trip():
@@ -99,9 +99,9 @@ def test_build_envelope_validates():
         ({"bot": {"i": "integration"}, "u": {"_id": "B"}}, (), True),
         ({"alias": "CI", "u": {"_id": "B"}}, (), True),
         ({"u": {"_id": "B", "roles": ["user", "bot"]}}, (), True),
-        ({"u": {"_id": "B", "username": "nova"}}, ("@Nova",), True),
+        ({"u": {"_id": "B", "username": "agent-2"}}, ("@Agent-2",), True),
         ({"u": {"_id": "PEERID", "username": "x"}}, ("PEERID",), True),
-        ({"u": {"_id": "H", "username": "alice"}}, ("nova",), False),
+        ({"u": {"_id": "H", "username": "alice"}}, ("agent-2",), False),
         ("nope", (), False),
     ],
 )

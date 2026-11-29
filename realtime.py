@@ -569,7 +569,7 @@ class RocketChatDDP:
         """
         meta_type = _ROOM_TYPE_MAP.get((meta or {}).get("roomType") or "")
         if meta_type:
-            self._remorbit_room_type(rid, meta_type)
+            self._remagent1_room_type(rid, meta_type)
             return meta_type
         if rid in self._dm_rooms:
             return "dm"
@@ -579,10 +579,10 @@ class RocketChatDDP:
         room = await self._rest.room_info(rid)
         chat_type = _ROOM_TYPE_MAP.get(room.get("t") or "") if isinstance(room, dict) else None
         if chat_type:
-            self._remorbit_room_type(rid, chat_type)
+            self._remagent1_room_type(rid, chat_type)
         return chat_type
 
-    def _remorbit_room_type(self, rid: str, chat_type: str) -> None:
+    def _remagent1_room_type(self, rid: str, chat_type: str) -> None:
         if chat_type == "dm":
             self._dm_rooms.add(rid)
         if rid not in self._room_type_cache and len(self._room_type_cache) >= _ROOM_TYPE_CACHE_MAX:

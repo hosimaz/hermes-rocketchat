@@ -62,7 +62,7 @@ def normalize_bang_command(text: str) -> str:
 def strip_leading_mention(text: str, bot_username: str) -> str:
     """Drop a leading ``@bot`` (plus ``,`` / ``:`` / ``-``) so a command sits at position 0.
 
-    Some clients keep the addressee in DMs ("@orbit /new"); a command is only a
+    Some clients keep the addressee in DMs ("@agent-1 /new"); a command is only a
     command at position zero, so the prefix would otherwise hide it.
     """
     if not text or not bot_username:

@@ -176,11 +176,11 @@ def test_typing_uses_user_activity_with_thread(run_async, make_ddp, make_ws):
     ddp = make_ddp()
     ws = make_ws([])
     ddp._ws = ws
-    run_async(ddp.notify_activity("ROOM1", "Orbit Bot", ["user-typing"], "ROOT1"))
-    run_async(ddp.notify_activity("ROOM1", "Orbit Bot", [], None))
+    run_async(ddp.notify_activity("ROOM1", "Agent-1 Bot", ["user-typing"], "ROOT1"))
+    run_async(ddp.notify_activity("ROOM1", "Agent-1 Bot", [], None))
     assert ws.sent[0]["method"] == "stream-notify-room"
-    assert ws.sent[0]["params"] == ["ROOM1/user-activity", "Orbit Bot", ["user-typing"], {"tmid": "ROOT1"}]
-    assert ws.sent[1]["params"] == ["ROOM1/user-activity", "Orbit Bot", [], {}]
+    assert ws.sent[0]["params"] == ["ROOM1/user-activity", "Agent-1 Bot", ["user-typing"], {"tmid": "ROOT1"}]
+    assert ws.sent[1]["params"] == ["ROOM1/user-activity", "Agent-1 Bot", [], {}]
 
 
 def test_frames_are_size_bounded(monkeypatch, run_async, make_ddp):

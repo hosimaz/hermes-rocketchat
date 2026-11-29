@@ -1,0 +1,18 @@
+Rocket.Chat platform plugin for Hermes Agent
+Copyright 2026 Hossein Mazrooei
+
+Original source: https://github.com/hosimaz/hermes-rocketchat
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License, version 3 only
+(GPL-3.0-only), as published by the Free Software Foundation. See LICENSE.
+
+Additional term under section 7(b) of the GPL: if you convey this program
+or a work based on it, in source or object form, you must keep this NOTICE
+file (or its text) with it, including the original author's name and the
+original source link above, so that the original author and source stay
+credited. Modified versions must say that they were changed.
+
+This product includes ideas and a wire format from
+HalfbitStudio/hermes-plugin-rocketchat (MIT License),
+https://github.com/HalfbitStudio/hermes-plugin-rocketchat

@@ -1,5 +1,16 @@
 # Changelog — Rocket.Chat plugin
 
+## 2.6.0 — 2026-11-29
+
+### Changed
+- **A `NOTICE` file** that must travel with any redistributed copy,
+  crediting the original author and source.
+- **The README opens with a plain-English guide**: setup in six steps, who can
+  talk to the agent, private messages, mention-only vs. answering on its own,
+  and copy-paste setups. The detailed reference follows it.
+- Test fixtures name agents `agent-1`, `agent-2`, … and people with neutral
+  placeholders.
+
 ## 2.5.1 — 2026-11-29
 
 ### Fixed
@@ -227,9 +238,9 @@ spawned children (`env_scrub.py` is unaffected).
   thread's images a second time (the agent counted four images where there
   were two). `$HERMES_HOME/rocketchat/thread-seen.json` is no longer read.
 - **Files are labelled.** A turn lists its files in order —
-  `1) new.png (this message); 2) logo-icon.png (from @olivia, earlier in the
+  `1) new.png (this message); 2) logo-icon.png (from @erin, earlier in the
   thread)` — so the agent knows which picture is which.
-- The root's line names its sender: `[olivia, thread opener] …`.
+- The root's line names its sender: `[erin, thread opener] …`.
 
 ### Fixed
 - A mention that never reached the agent (a blocked or unauthorised sender)

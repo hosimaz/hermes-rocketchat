@@ -69,13 +69,13 @@ def test_config_from_env_basic(monkeypatch):
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com/")  # trailing slash
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat_primary")
     monkeypatch.setenv("ROCKETCHAT_USER_ID", "UID9")
-    monkeypatch.setenv("ROCKETCHAT_USERNAME", "orbit")
+    monkeypatch.setenv("ROCKETCHAT_USERNAME", "agent-1")
 
     a = RocketChatAdapter(PlatformConfig(extra={}))
     assert a._base_url == "https://chat.example.com"  # rstrip("/")
     assert a._token == "pat_primary"
     assert a._user_id == "UID9"
-    assert a._username == "orbit"
+    assert a._username == "agent-1"
 
 
 def test_config_token_alias(monkeypatch):

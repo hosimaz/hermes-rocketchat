@@ -102,7 +102,7 @@ class _StubDDP:
 
 
 def _adapter(rc_config, *, chat_type="channel", require_mention=True,
-             allowed_channels=None, free_channels=None, bot_username="orbit",
+             allowed_channels=None, free_channels=None, bot_username="agent-1",
              reply_mode=None):
     a = RocketChatAdapter(rc_config)
     if reply_mode is not None:
@@ -150,12 +150,12 @@ class _ThreadREST(_NoMediaREST):
     def __init__(self, root=None, replies=None, fail=False):
         self.root = root if root is not None else {
             "_id": "ROOT", "msg": "How should we ship the migration?",
-            "u": {"_id": "USERO", "username": "olivia"},
+            "u": {"_id": "USERE", "username": "erin"},
         }
         self.replies = replies if replies is not None else [
-            {"_id": "R1", "msg": "I'd stage it", "u": {"_id": "USERO", "username": "olivia"}},
-            {"_id": "R2", "msg": "Agreed, two phases", "u": {"_id": "USERS", "username": "sam"}},
-            {"_id": "R3", "msg": "what about rollback?", "u": {"_id": "USERO", "username": "olivia"}},
+            {"_id": "R1", "msg": "I'd stage it", "u": {"_id": "USERE", "username": "erin"}},
+            {"_id": "R2", "msg": "Agreed, two phases", "u": {"_id": "USERF", "username": "frank"}},
+            {"_id": "R3", "msg": "what about rollback?", "u": {"_id": "USERE", "username": "erin"}},
         ]
         self.fail = fail
         self.root_calls = 0
@@ -182,7 +182,7 @@ class _ThreadREST(_NoMediaREST):
 def test_dm_bypasses_gating(run_async, rc_config):
     a = _adapter(rc_config, chat_type="dm", require_mention=True)
     # No mention, but DM => still dispatched (DMs bypass channel gating).
-    run_async(a._handle_inbound(_msg(text="hi orbit")))
+    run_async(a._handle_inbound(_msg(text="hi agent-1")))
     assert len(a.handled_events) == 1
     ev = a.handled_events[0]
     assert ev.source.chat_type == "dm"
@@ -196,17 +196,17 @@ def test_channel_without_mention_dropped(run_async, rc_config):
 
 def test_channel_mention_via_mentions_array(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
-    m = _msg(text="@orbit can you help", mentions=[{"_id": "BOTUSERID01", "username": "orbit"}])
+    m = _msg(text="@agent-1 can you help", mentions=[{"_id": "BOTUSERID01", "username": "agent-1"}])
     run_async(a._handle_inbound(m))
     assert len(a.handled_events) == 1
     # The @mention is stripped from dispatched text.
-    assert "@orbit" not in a.handled_events[0].text
+    assert "@agent-1" not in a.handled_events[0].text
     assert "can you help" in a.handled_events[0].text
 
 
 def test_channel_mention_via_username_in_mentions(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
-    m = _msg(text="hey @orbit", mentions=[{"username": "orbit"}])
+    m = _msg(text="hey @agent-1", mentions=[{"username": "agent-1"}])
     run_async(a._handle_inbound(m))
     assert len(a.handled_events) == 1
 
@@ -214,9 +214,9 @@ def test_channel_mention_via_username_in_mentions(run_async, rc_config):
 def test_channel_mention_via_regex(run_async, rc_config):
     # No mentions[] array, but the @username appears in text -> regex match.
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
-    run_async(a._handle_inbound(_msg(text="please @orbit review", mentions=[])))
+    run_async(a._handle_inbound(_msg(text="please @agent-1 review", mentions=[])))
     assert len(a.handled_events) == 1
-    assert "@orbit" not in a.handled_events[0].text
+    assert "@agent-1" not in a.handled_events[0].text
 
 
 def test_mention_all_ignored_unless_opted_in(run_async, rc_config):
@@ -335,7 +335,7 @@ def test_unmentioned_thread_reply_bypasses_when_bot_opened_thread(run_async, rc_
 def test_unmentioned_thread_reply_bypasses_when_thread_was_mentioned(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
     # Turn 1: an @mention inside the thread registers it.
-    run_async(a._handle_inbound(_msg(_id="M1", text="@orbit hi", tmid="ROOT2")))
+    run_async(a._handle_inbound(_msg(_id="M1", text="@agent-1 hi", tmid="ROOT2")))
     # Turn 2: no mention, same thread => still answered.
     run_async(a._handle_inbound(_msg(_id="M2", text="and also this", tmid="ROOT2")))
     assert len(a.handled_events) == 2
@@ -389,7 +389,7 @@ def test_strict_mention_disables_every_bypass(run_async, rc_config):
 def test_strict_mention_does_not_register_threads(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
     a._strict_mention = True
-    run_async(a._handle_inbound(_msg(text="@orbit hi", tmid="ROOT6")))
+    run_async(a._handle_inbound(_msg(text="@agent-1 hi", tmid="ROOT6")))
     assert len(a.handled_events) == 1        # the mention itself is answered
     assert "ROOT6" not in a._mentioned_threads
 
@@ -398,7 +398,7 @@ def test_top_level_mention_registers_the_thread_it_will_create(run_async, rc_con
     """A top-level @mention has no tmid, but the reply creates a thread rooted at
     it — so the EFFECTIVE root is what must be registered."""
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
-    run_async(a._handle_inbound(_msg(_id="TOP7", text="@orbit start")))
+    run_async(a._handle_inbound(_msg(_id="TOP7", text="@agent-1 start")))
     assert "TOP7" in a._mentioned_threads
 
 
@@ -469,10 +469,10 @@ def _thread_adapter(rc_config, rest=None, **kw):
     return a
 
 
-MENTION = [{"_id": "BOTUSERID01", "username": "orbit"}]
+MENTION = [{"_id": "BOTUSERID01", "username": "agent-1"}]
 
 
-def _ask(_id="NEW", text="@orbit ping"):
+def _ask(_id="NEW", text="@agent-1 ping"):
     return _msg(_id=_id, text=text, tmid="ROOT", mentions=MENTION)
 
 
@@ -499,12 +499,12 @@ def test_history_block_excludes_the_triggering_message(run_async, rc_config):
     """The trigger is already stored in the thread server-side; including it
     would show the agent the same text as context AND as the prompt."""
     rest = _ThreadREST(replies=[
-        {"_id": "R1", "msg": "earlier reply", "u": {"_id": "USERO", "username": "olivia"}},
-        {"_id": "TRIGGER", "msg": "@orbit the new question", "u": {"_id": "USERO", "username": "olivia"},
+        {"_id": "R1", "msg": "earlier reply", "u": {"_id": "USERE", "username": "erin"}},
+        {"_id": "TRIGGER", "msg": "@agent-1 the new question", "u": {"_id": "USERE", "username": "erin"},
          "mentions": MENTION},
     ])
     a = _thread_adapter(rc_config, rest)
-    run_async(a._handle_inbound(_ask("TRIGGER", "@orbit the new question")))
+    run_async(a._handle_inbound(_ask("TRIGGER", "@agent-1 the new question")))
     ctx = a.handled_events[0].channel_context
     assert "earlier reply" in ctx
     assert "the new question" not in ctx
@@ -514,12 +514,12 @@ def test_bot_messages_labelled_in_history(run_async, rc_config):
     """Its own posts in a thread it was never asked in (e.g. via a tool) are
     shown when it first joins, labelled as its own."""
     rest = _ThreadREST(replies=[
-        {"_id": "R1", "msg": "Status: deployed", "u": {"_id": "BOTUSERID01", "username": "orbit"}},
+        {"_id": "R1", "msg": "Status: deployed", "u": {"_id": "BOTUSERID01", "username": "agent-1"}},
     ])
     a = _thread_adapter(rc_config, rest)
     a._strict_mention = True
     run_async(a._handle_inbound(_ask()))
-    assert "[orbit [bot]] Status: deployed" in a.handled_events[0].channel_context
+    assert "[agent-1 [bot]] Status: deployed" in a.handled_events[0].channel_context
 
 
 def test_a_saved_thread_mark_skips_what_the_session_has(run_async, rc_config):
@@ -530,16 +530,16 @@ def test_a_saved_thread_mark_skips_what_the_session_has(run_async, rc_config):
             return 1_727_740_000.0 if name == "rocketchat_thread_seen" else default
 
     rest = _ThreadREST(replies=[
-        {"_id": "R1", "msg": "old point", "ts": "2024-09-30T23:46:00.000Z", "u": {"_id": "USERS", "username": "sam"}},
-        {"_id": "R2", "msg": "old answer", "ts": "2024-09-30T23:47:00.000Z", "u": {"_id": "BOTUSERID01", "username": "orbit"}},
-        {"_id": "R3", "msg": "a new point", "ts": "2024-09-30T23:47:30.000Z", "u": {"_id": "USERS", "username": "sam"}},
+        {"_id": "R1", "msg": "old point", "ts": "2024-09-30T23:46:00.000Z", "u": {"_id": "USERF", "username": "frank"}},
+        {"_id": "R2", "msg": "old answer", "ts": "2024-09-30T23:47:00.000Z", "u": {"_id": "BOTUSERID01", "username": "agent-1"}},
+        {"_id": "R3", "msg": "a new point", "ts": "2024-09-30T23:47:30.000Z", "u": {"_id": "USERF", "username": "frank"}},
     ])
     a = _thread_adapter(rc_config, rest)
     a._session_store = _Store(keys=["agent:main:rocketchat:channel:ROOM1:ROOT"])
     a._session_store._entries = {k: type("E", (), {"session_id": "S1"})() for k in a._session_store._entries}
     run_async(a._handle_inbound(_ask()))
     assert a.handled_events[0].channel_context.splitlines() == [
-        "[New in this thread since your last turn]", "[sam] a new point",
+        "[New in this thread since your last turn]", "[frank] a new point",
     ]
 
 
@@ -554,7 +554,7 @@ def test_reply_pointer_requires_both_fields(run_async, rc_config):
 def test_reply_pointer_flags_own_root(run_async, rc_config):
     rest = _ThreadREST(root={
         "_id": "ROOT", "msg": "Here is the deploy summary",
-        "u": {"_id": "BOTUSERID01", "username": "orbit"},
+        "u": {"_id": "BOTUSERID01", "username": "agent-1"},
     }, replies=[])
     a = _thread_adapter(rc_config, rest)
     run_async(a._handle_inbound(_ask()))
@@ -563,7 +563,7 @@ def test_reply_pointer_flags_own_root(run_async, rc_config):
 
 def test_top_level_message_fetches_nothing(run_async, rc_config):
     a = _thread_adapter(rc_config)
-    run_async(a._handle_inbound(_msg(_id="TOP", text="@orbit hello", mentions=MENTION)))
+    run_async(a._handle_inbound(_msg(_id="TOP", text="@agent-1 hello", mentions=MENTION)))
     ev = a.handled_events[0]
     assert ev.channel_context is None and ev.reply_to_text is None
     assert a._rest.root_calls == 0 and a._rest.thread_calls == 0
@@ -606,7 +606,7 @@ def test_history_block_char_capped(run_async, rc_config):
     from plugins.rocketchat.adapter import _THREAD_CONTEXT_MAX_CHARS
 
     rest = _ThreadREST(replies=[
-        {"_id": f"R{i}", "msg": f"<{i}> " + "x" * 300, "u": {"_id": "USERO", "username": "olivia"}}
+        {"_id": f"R{i}", "msg": f"<{i}> " + "x" * 300, "u": {"_id": "USERE", "username": "erin"}}
         for i in range(60)
     ])
     a = _thread_adapter(rc_config, rest)
@@ -650,7 +650,7 @@ def test_thread_context_failure_never_drops_the_message(run_async, rc_config):
 def test_channel_skill_binding_sets_auto_skill(run_async, rc_config, make_config):
     cfg = make_config(extra={
         "url": "https://chat.example.com", "token": "pat_x", "user_id": "BOTUSERID01",
-        "username": "orbit",
+        "username": "agent-1",
         "channel_skill_bindings": [{"id": "ROOM1", "skills": ["software-development"]}],
     })
     a = _adapter(cfg, chat_type="channel", require_mention=False)
@@ -661,7 +661,7 @@ def test_channel_skill_binding_sets_auto_skill(run_async, rc_config, make_config
 def test_channel_skill_binding_accepts_bare_string(run_async, rc_config, make_config):
     cfg = make_config(extra={
         "url": "https://chat.example.com", "token": "pat_x", "user_id": "BOTUSERID01",
-        "username": "orbit",
+        "username": "agent-1",
         "channel_skill_bindings": [{"id": "ROOM1", "skill": "arxiv"}],
     })
     a = _adapter(cfg, chat_type="channel", require_mention=False)
@@ -683,18 +683,18 @@ def test_thread_topic_from_root_on_thread_reply(run_async, rc_config):
 
 def test_thread_topic_on_seeded_top_level_uses_raw_message(run_async, rc_config):
     a = _thread_adapter(rc_config)
-    run_async(a._handle_inbound(_msg(_id="TOP", text="@orbit how do we ship this?")))
+    run_async(a._handle_inbound(_msg(_id="TOP", text="@agent-1 how do we ship this?")))
     # RAW text, mention included — must match what the server would return later.
-    assert a.handled_events[0].source.chat_topic == "@orbit how do we ship this?"
+    assert a.handled_events[0].source.chat_topic == "@agent-1 how do we ship this?"
 
 
 def test_thread_topic_is_stable_across_turns(run_async, rc_config):
     """THE prompt-cache trap: chat_topic goes into the cached system prompt, so
     turn 1 (top-level, locally derived) and turn 2 (in-thread, server-fetched)
     must produce the SAME string or every message re-caches the prompt."""
-    raw = "@orbit how do we ship this?"
+    raw = "@agent-1 how do we ship this?"
     rest = _ThreadREST(
-        root={"_id": "TOP", "msg": raw, "u": {"_id": "USERO", "username": "olivia"}},
+        root={"_id": "TOP", "msg": raw, "u": {"_id": "USERE", "username": "erin"}},
         replies=[],
     )
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
@@ -723,7 +723,7 @@ def test_thread_topic_collapses_whitespace_and_truncates(rc_config):
 
 def test_no_thread_topic_without_a_thread(run_async, rc_config):
     a = _thread_adapter(rc_config, reply_mode="flat")
-    run_async(a._handle_inbound(_msg(text="@orbit top level", mentions=MENTION)))
+    run_async(a._handle_inbound(_msg(text="@agent-1 top level", mentions=MENTION)))
     ev = a.handled_events[0]
     assert ev.source.thread_id is None and ev.source.chat_topic is None
 
@@ -803,7 +803,7 @@ def test_inbound_media_disabled_when_cap_zero(run_async, rc_config, monkeypatch)
 
 def test_is_bot_flag_from_bot_field(run_async, rc_config):
     a = _adapter(rc_config, chat_type="dm")
-    run_async(a._handle_inbound(_msg(text="@orbit beep", bot={"i": "x"})))
+    run_async(a._handle_inbound(_msg(text="@agent-1 beep", bot={"i": "x"})))
     assert a.handled_events[0].source.is_bot is True
 
 
@@ -824,7 +824,7 @@ def test_bot_messages_all_policy_treats_bots_like_people(run_async, rc_config):
 def test_bot_messages_ignore_policy_drops_even_mentions(run_async, rc_config):
     a = _adapter(rc_config, chat_type="dm")
     a._bot_messages = "ignore"
-    run_async(a._handle_inbound(_msg(text="@orbit beep", bot={"i": "x"})))
+    run_async(a._handle_inbound(_msg(text="@agent-1 beep", bot={"i": "x"})))
     assert a.handled_events == []
 
 
@@ -860,7 +860,7 @@ def test_explicit_mention_still_engages_regardless(run_async, rc_config):
     a = _adapter(rc_config, chat_type="channel", require_mention=True)
     assert a._respond_to_all_here is False
     run_async(a._handle_inbound(
-        _msg(text="@orbit ping", mentions=[{"_id": "BOTUSERID01", "username": "orbit"}])
+        _msg(text="@agent-1 ping", mentions=[{"_id": "BOTUSERID01", "username": "agent-1"}])
     ))
     assert len(a.handled_events) == 1
 

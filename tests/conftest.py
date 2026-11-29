@@ -859,7 +859,7 @@ def rc_config(make_config):
             "url": "https://chat.example.com",
             "token": "pat_TESTTOKEN_aaaaaaaaaaaaaaaaaaaaaa",
             "user_id": "BOTUSERID01",
-            "username": "orbit",
+            "username": "agent-1",
         }
     )
 
@@ -1063,7 +1063,7 @@ def make_ddp():
         rooms: Optional[Dict[str, Dict[str, Any]]] = None,
         dm_rooms: Optional[set] = None,
         bot_user_id: str = "BOTUSERID01",
-        bot_username: str = "orbit",
+        bot_username: str = "agent-1",
         on_message: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
         set_fatal=None,
         password: str = "",

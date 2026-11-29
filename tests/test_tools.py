@@ -16,15 +16,15 @@ class World:
     """Server state the fake API answers from."""
 
     def __init__(self):
-        self.users = {"alice": "USER7", "bob": "USER8", "nova": "PEER1"}
+        self.users = {"alice": "USER7", "bob": "USER8", "agent-2": "PEER1"}
         self.rooms: Dict[str, Dict[str, Any]] = {
             "ROOM1": {"_id": "ROOM1", "t": "c", "name": "general", "topic": "all hands"},
             "OPS": {"_id": "OPS", "t": "c", "name": "ops"},
             "SECRET": {"_id": "SECRET", "t": "p", "name": "leads"},
             "TEAM": {"_id": "TEAM", "t": "p", "name": "team"},
-            "DM_ALICE": {"_id": "DM_ALICE", "t": "d", "uids": [BOT, "USER7"], "usernames": ["orbit", "alice"]},
-            "DM_BOB": {"_id": "DM_BOB", "t": "d", "uids": [BOT, "USER8"], "usernames": ["orbit", "bob"]},
-            "DM_PEER": {"_id": "DM_PEER", "t": "d", "uids": [BOT, "PEER1"], "usernames": ["orbit", "nova"]},
+            "DM_ALICE": {"_id": "DM_ALICE", "t": "d", "uids": [BOT, "USER7"], "usernames": ["agent-1", "alice"]},
+            "DM_BOB": {"_id": "DM_BOB", "t": "d", "uids": [BOT, "USER8"], "usernames": ["agent-1", "bob"]},
+            "DM_PEER": {"_id": "DM_PEER", "t": "d", "uids": [BOT, "PEER1"], "usernames": ["agent-1", "agent-2"]},
         }
         self.members = {"SECRET": ["USER8", BOT], "TEAM": ["USER7", "USER8", BOT]}
         self.messages: Dict[str, Dict[str, Any]] = {
@@ -93,10 +93,10 @@ class FakeApi(T._Api):
         if path == "im.create":
             name = payload["username"]
             uid = w.users.get(name)
-            rid = f"DM_{name.upper()}"
+            rid = f"DM_{name.upper().replace('-', '')}"
             # An unknown username yields a one-member "ghost" room.
             w.rooms[rid] = {"_id": rid, "t": "d", "uids": [BOT, uid] if uid else [BOT],
-                            "usernames": ["orbit", name] if uid else ["orbit"]}
+                            "usernames": ["agent-1", name] if uid else ["agent-1"]}
             return 200, {"success": True, "room": {"_id": rid, "t": "d"}}
         return 404, {"success": False}
 
@@ -207,7 +207,7 @@ def test_someone_elses_dm_is_refused_own_dm_allowed(run_async, world, rc_session
 def test_peer_agent_dm_is_operator_only(run_async, world, rc_session, monkeypatch):
     """The bots' DM carries delegated work from every conversation: a chat
     requester can neither read it nor post into it (security review finding)."""
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     rc_session()
     assert "belongs to other people" in call(run_async, T._get_history, room_id="DM_PEER")["error"]
     assert "error" in call(run_async, T._post, text="hi", room_id="DM_PEER")
@@ -352,13 +352,13 @@ def test_send_file_refuses_protected_or_missing_paths(run_async, world, rc_sessi
 def test_delegate_only_to_configured_peers(run_async, world, rc_session, monkeypatch):
     rc_session()
     assert "ROCKETCHAT_BOT_PEERS" in call(run_async, T._delegate, username="bob", task="x")["error"]
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     rc_session(thread_id="HERE")
-    out = call(run_async, T._delegate, username="nova", task="check the deploy")
+    out = call(run_async, T._delegate, username="agent-2", task="check the deploy")
     assert out["delegated"] is True and len(out["delegation_id"]) == 32
     assert world.posted[-1]["msg"] == f"[hermes-delegation:v1:task:{out['delegation_id']}]\ncheck the deploy"
-    entry = T.LEDGER.lookup(out["delegation_id"], "DM_NOVA")
-    assert (entry.origin_room, entry.origin_thread, entry.peer) == ("ROOM1", "HERE", "nova")
+    entry = T.LEDGER.lookup(out["delegation_id"], "DM_AGENT2")
+    assert (entry.origin_room, entry.origin_thread, entry.peer) == ("ROOM1", "HERE", "agent-2")
     assert T.LEDGER.lookup(out["delegation_id"], "DM_BOB") is None  # only its own DM
 
 
@@ -384,57 +384,57 @@ def test_registry_lists_fourteen_tools_split_by_toolset():
 # delegation log: agent-to-agent DMs copied where people can see them
 # --------------------------------------------------------------------------- #
 def test_delegation_is_copied_to_the_home_channel(run_async, world, rc_session, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "TEAM")
-    monkeypatch.setenv("ROCKETCHAT_USERNAME", "orbit")
+    monkeypatch.setenv("ROCKETCHAT_USERNAME", "agent-1")
     rc_session(thread_id="HERE")
-    out = call(run_async, T._delegate, username="nova", task="check the deploy\nthen ping @alice")
+    out = call(run_async, T._delegate, username="agent-2", task="check the deploy\nthen ping @alice")
     log, task = world.posted[-2], world.posted[-1]
     assert log["rid"] == "TEAM" and "tmid" not in log
-    assert task["rid"] == "DM_NOVA"
+    assert task["rid"] == "DM_AGENT2"
     # Readable, but no live mention: the peer sits in that channel too.
-    assert "@⁠orbit → @⁠nova" in log["msg"]
+    assert "@⁠agent-1 → @⁠agent-2" in log["msg"]
     assert "> then ping @⁠alice" in log["msg"]
-    assert "@nova" not in log["msg"] and "@alice" not in log["msg"]
+    assert "@agent-2" not in log["msg"] and "@alice" not in log["msg"]
     assert "in #general (https://chat.example.com/channel/general?msg=HERE)" in log["msg"]
-    entry = T.LEDGER.lookup(out["delegation_id"], "DM_NOVA")
+    entry = T.LEDGER.lookup(out["delegation_id"], "DM_AGENT2")
     assert (entry.log_room, entry.log_thread) == ("TEAM", log["_id"])
     assert out["logged"] is True
 
 
 def test_delegation_log_channel_overrides_home_and_can_be_off(run_async, world, rc_session, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "TEAM")
     monkeypatch.setenv("ROCKETCHAT_DELEGATION_LOG_CHANNEL", "OPS")
     rc_session()
-    call(run_async, T._delegate, username="nova", task="x")
+    call(run_async, T._delegate, username="agent-2", task="x")
     assert world.posted[-2]["rid"] == "OPS"
     monkeypatch.setenv("ROCKETCHAT_DELEGATION_LOG_CHANNEL", "off")
     before = len(world.posted)
-    out = call(run_async, T._delegate, username="nova", task="y")
+    out = call(run_async, T._delegate, username="agent-2", task="y")
     assert len(world.posted) == before + 1 and out["logged"] is False
 
 
 def test_delegation_from_a_dm_does_not_name_its_members(run_async, world, rc_session, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "TEAM")
     rc_session(chat_id="DM_ALICE")
-    call(run_async, T._delegate, username="nova", task="x")
+    call(run_async, T._delegate, username="agent-2", task="x")
     assert "Asked in a direct message." in world.posted[-2]["msg"]
     assert "alice" not in world.posted[-2]["msg"]
 
 
 def test_long_task_is_shortened_in_the_log_only(run_async, world, rc_session, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "TEAM")
     rc_session()
-    call(run_async, T._delegate, username="nova", task="z" * 4000)
+    call(run_async, T._delegate, username="agent-2", task="z" * 4000)
     assert "shortened" in world.posted[-2]["msg"] and len(world.posted[-2]["msg"]) < 3500
     assert world.posted[-1]["msg"].endswith("z" * 4000)
 
 
 def test_a_failing_log_never_blocks_the_delegation(run_async, world, rc_session, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "NOT_A_MEMBER")
     rc_session()
     real_post = FakeApi.post
@@ -445,10 +445,10 @@ def test_a_failing_log_never_blocks_the_delegation(run_async, world, rc_session,
         return await real_post(self, path, payload)
 
     monkeypatch.setattr(FakeApi, "post", post)
-    out = call(run_async, T._delegate, username="nova", task="x")
+    out = call(run_async, T._delegate, username="agent-2", task="x")
     assert out["delegated"] is True and out["logged"] is False
     assert "failed" in out["note"]
-    assert world.posted[-1]["rid"] == "DM_NOVA"
+    assert world.posted[-1]["rid"] == "DM_AGENT2"
 
 
 def test_defuse_mentions_keeps_emails_and_urls():

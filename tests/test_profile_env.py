@@ -7,7 +7,7 @@ which is process-wide, so every profile resolved whichever token the gateway
 process was launched with (a systemd ``EnvironmentFile=``) and the runtime
 refused the duplicates:
 
-    Profile 'default' and 'juno' both configure rocketchat with the same
+    Profile 'default' and 'agent-4' both configure rocketchat with the same
     credential — refusing to start the duplicate.
 
 Contract under test, in precedence order:
@@ -32,7 +32,7 @@ from plugins.rocketchat import plugin as rc_plugin
 from plugins.rocketchat import profile_env, settings
 
 TOKEN_DEFAULT = "pat_default_aaaaaaaaaaaaaaaaaaaaaaaa"
-TOKEN_JUNO = "pat_juno_bbbbbbbbbbbbbbbbbbbbbbbb"
+TOKEN_AGENT4 = "pat_agent4_bbbbbbbbbbbbbbbbbbbbbbbb"
 TOKEN_AMBIENT = "pat_ambient_cccccccccccccccccccccccc"
 
 
@@ -96,11 +96,11 @@ def fake_scope(monkeypatch):
 # --------------------------------------------------------------------------- #
 def test_profile_dotenv_beats_ambient_env(monkeypatch, tmp_path):
     """THE BUG: a profile's own .env must win over the process environment."""
-    use_profile(monkeypatch, tmp_path / "juno", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\n")
+    use_profile(monkeypatch, tmp_path / "agent-4", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n")
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
 
-    assert profile_env.resolve("ROCKETCHAT_AUTH_TOKEN") == TOKEN_JUNO
-    assert settings.auth_token() == TOKEN_JUNO
+    assert profile_env.resolve("ROCKETCHAT_AUTH_TOKEN") == TOKEN_AGENT4
+    assert settings.auth_token() == TOKEN_AGENT4
 
 
 def test_ambient_env_still_answers_when_profile_env_is_silent(monkeypatch, tmp_path):
@@ -132,7 +132,7 @@ def test_nothing_set_resolves_to_none(monkeypatch, tmp_path):
 def test_two_profiles_resolve_to_different_credentials(monkeypatch, tmp_path):
     """One process, two profiles, two distinct bot identities."""
     default_home = tmp_path / "hermes"
-    juno_home = tmp_path / "hermes" / "profiles" / "juno"
+    agent4_home = tmp_path / "hermes" / "profiles" / "agent-4"
     # The gateway process was launched with the default profile's credential.
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_DEFAULT)
     monkeypatch.setenv("ROCKETCHAT_USER_ID", "uid_default")
@@ -146,19 +146,19 @@ def test_two_profiles_resolve_to_different_credentials(monkeypatch, tmp_path):
 
     use_profile(
         monkeypatch,
-        juno_home,
-        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\nROCKETCHAT_USER_ID=uid_juno\n",
+        agent4_home,
+        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\nROCKETCHAT_USER_ID=uid_agent4\n",
     )
-    seen_juno = (settings.auth_token(), settings.bot_user_id())
+    seen_agent4 = (settings.auth_token(), settings.bot_user_id())
 
     assert seen_default == (TOKEN_DEFAULT, "uid_default")
-    assert seen_juno == (TOKEN_JUNO, "uid_juno")
-    assert seen_default != seen_juno
+    assert seen_agent4 == (TOKEN_AGENT4, "uid_agent4")
+    assert seen_default != seen_agent4
 
 
 def test_extra_still_beats_the_profile_env(monkeypatch, tmp_path):
     """``extra`` remains the top rung — this fix only changes what "env" means."""
-    use_profile(monkeypatch, tmp_path / "p", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\n")
+    use_profile(monkeypatch, tmp_path / "p", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n")
 
     assert settings.auth_token({"token": "from_extra"}) == "from_extra"
 
@@ -201,9 +201,9 @@ def test_installed_scope_wins_over_dotenv_and_ambient(monkeypatch, tmp_path, fak
     use_profile(monkeypatch, tmp_path / "p", "ROCKETCHAT_AUTH_TOKEN=from_file\n")
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
     fake_scope["multiplex"] = True
-    fake_scope["scope"] = {"ROCKETCHAT_AUTH_TOKEN": TOKEN_JUNO}
+    fake_scope["scope"] = {"ROCKETCHAT_AUTH_TOKEN": TOKEN_AGENT4}
 
-    assert settings.auth_token() == TOKEN_JUNO
+    assert settings.auth_token() == TOKEN_AGENT4
 
 
 def test_scoped_miss_does_not_fall_through_to_ambient(monkeypatch, tmp_path, fake_scope):
@@ -257,18 +257,18 @@ def test_resolution_never_writes_os_environ(monkeypatch, tmp_path):
     """
     use_profile(
         monkeypatch,
-        tmp_path / "juno",
-        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\n"
-        f"ROCKETCHAT_USER_ID=uid_juno\n"
+        tmp_path / "agent-4",
+        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n"
+        f"ROCKETCHAT_USER_ID=uid_agent4\n"
         f"ROCKETCHAT_PASSWORD=hunter2\n",
     )
     before = dict(os.environ)
 
-    assert settings.auth_token() == TOKEN_JUNO
-    assert settings.bot_user_id() == "uid_juno"
+    assert settings.auth_token() == TOKEN_AGENT4
+    assert settings.bot_user_id() == "uid_agent4"
 
     assert dict(os.environ) == before
-    assert TOKEN_JUNO not in os.environ.values()
+    assert TOKEN_AGENT4 not in os.environ.values()
     assert "hunter2" not in os.environ.values()
 
 
@@ -325,20 +325,20 @@ def test_env_enablement_seeds_the_active_profile_credential(monkeypatch, tmp_pat
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
     use_profile(
         monkeypatch,
-        tmp_path / "juno",
+        tmp_path / "agent-4",
         f"ROCKETCHAT_URL=https://chat.example.com\n"
-        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\n"
-        f"ROCKETCHAT_USER_ID=uid_juno\n"
-        f"ROCKETCHAT_HOME_CHANNEL=room_juno\n",
+        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n"
+        f"ROCKETCHAT_USER_ID=uid_agent4\n"
+        f"ROCKETCHAT_HOME_CHANNEL=room_agent4\n",
     )
 
     seed = rc_plugin._env_enablement()
 
     assert seed is not None
-    assert seed["token"] == TOKEN_JUNO
-    assert seed["user_id"] == "uid_juno"
-    assert seed["home_channel"]["chat_id"] == "room_juno"
-    assert seed["home_channel"]["name"] == "room_juno"
+    assert seed["token"] == TOKEN_AGENT4
+    assert seed["user_id"] == "uid_agent4"
+    assert seed["home_channel"]["chat_id"] == "room_agent4"
+    assert seed["home_channel"]["name"] == "room_agent4"
 
 
 def test_env_enablement_still_works_from_ambient_env_alone(monkeypatch, tmp_path):
@@ -371,14 +371,14 @@ def test_two_profiles_produce_two_distinct_seeds(monkeypatch, tmp_path):
 
     use_profile(
         monkeypatch,
-        tmp_path / "hermes" / "profiles" / "juno",
+        tmp_path / "hermes" / "profiles" / "agent-4",
         f"ROCKETCHAT_URL=https://chat.example.com\n"
-        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\nROCKETCHAT_USER_ID=uid_juno\n",
+        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\nROCKETCHAT_USER_ID=uid_agent4\n",
     )
-    seed_juno = rc_plugin._env_enablement()
+    seed_agent4 = rc_plugin._env_enablement()
 
-    assert seed_default["token"] != seed_juno["token"]
-    assert seed_default["user_id"] != seed_juno["user_id"]
+    assert seed_default["token"] != seed_agent4["token"]
+    assert seed_default["user_id"] != seed_agent4["user_id"]
 
 
 def test_check_requirements_reads_the_profile_credential(monkeypatch, tmp_path):
@@ -387,7 +387,7 @@ def test_check_requirements_reads_the_profile_credential(monkeypatch, tmp_path):
         monkeypatch,
         tmp_path / "sweep",
         f"ROCKETCHAT_URL=https://chat.example.com\n"
-        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\n"
+        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n"
         f"ROCKETCHAT_USER_ID=uid_sweep\n",
     )
     # Nothing in the ambient environment at all.
@@ -415,23 +415,23 @@ def test_adapter_identity_is_per_profile(monkeypatch, tmp_path, make_config):
 
     use_profile(
         monkeypatch,
-        tmp_path / "hermes" / "profiles" / "juno",
+        tmp_path / "hermes" / "profiles" / "agent-4",
         f"ROCKETCHAT_URL=https://chat.example.com\n"
-        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_JUNO}\nROCKETCHAT_USER_ID=uid_juno\n",
+        f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\nROCKETCHAT_USER_ID=uid_agent4\n",
     )
-    a_juno = RocketChatAdapter(make_config())
+    a_agent4 = RocketChatAdapter(make_config())
 
     assert a_default._token == TOKEN_DEFAULT
-    assert a_juno._token == TOKEN_JUNO
-    assert a_default._token != a_juno._token
-    assert a_default._user_id != a_juno._user_id
+    assert a_agent4._token == TOKEN_AGENT4
+    assert a_default._token != a_agent4._token
+    assert a_default._user_id != a_agent4._user_id
 
 
 def test_allowlist_file_is_resolved_per_profile(monkeypatch, tmp_path):
     """The security hard gate must read THIS profile's allowlist."""
-    allow = tmp_path / "juno-allow.txt"
+    allow = tmp_path / "agent-4-allow.txt"
     allow.write_text("alice\n", encoding="utf-8")
-    use_profile(monkeypatch, tmp_path / "juno", f"ROCKETCHAT_ALLOWLIST_FILE={allow}\n")
+    use_profile(monkeypatch, tmp_path / "agent-4", f"ROCKETCHAT_ALLOWLIST_FILE={allow}\n")
     monkeypatch.setenv("ROCKETCHAT_ALLOWLIST_FILE", str(tmp_path / "someone-elses.txt"))
 
     assert settings.get_str(None, None, "ROCKETCHAT_ALLOWLIST_FILE") == str(allow)
@@ -440,12 +440,12 @@ def test_allowlist_file_is_resolved_per_profile(monkeypatch, tmp_path):
 def test_home_channel_is_resolved_per_profile(monkeypatch, tmp_path):
     use_profile(
         monkeypatch,
-        tmp_path / "juno",
-        "ROCKETCHAT_HOME_CHANNEL=juno_room\n",
+        tmp_path / "agent-4",
+        "ROCKETCHAT_HOME_CHANNEL=agent4_room\n",
     )
-    monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "orbit_room")
+    monkeypatch.setenv("ROCKETCHAT_HOME_CHANNEL", "agent1_room")
 
-    assert settings.get_str(None, None, "ROCKETCHAT_HOME_CHANNEL") == "juno_room"
+    assert settings.get_str(None, None, "ROCKETCHAT_HOME_CHANNEL") == "agent4_room"
 
 
 # --------------------------------------------------------------------------- #

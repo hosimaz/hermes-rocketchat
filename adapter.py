@@ -1184,8 +1184,8 @@ class RocketChatAdapter(BasePlatformAdapter):
         ``async``; keep the call site free of ``await``.
 
         Requires a real ``tmid``: a top-level unmentioned message is not part of
-        any thread yet and must stay gated, even though a root will later be seeded a root
-        for it.
+        any thread yet and must stay gated, even though a root will
+        later be seeded for it.
         """
         if self._strict_mention or not tmid:
             return False
@@ -1228,7 +1228,7 @@ class RocketChatAdapter(BasePlatformAdapter):
         """The profile this bot's session keys live under (``agent:<profile>:…``), or None
         for the default ``agent:main:`` namespace.
 
-        In a multiplexed gateway every secondary profile (e.g. "vega") keys its sessions
+        In a multiplexed gateway every secondary profile (e.g. "agent-5") keys its sessions
         under its own name; a key built without it never finds the session, so the
         thread mark is neither read nor saved and every turn re-sends the whole thread.
         Same order as the core's own resolver: the adapter's (Hermes v0.22+), then the

@@ -33,6 +33,8 @@ without it.
 ## Pull requests
 
 - Keep each PR to one change, and describe the user-visible effect.
+- By contributing you agree that your contribution is licensed under the
+  GNU General Public License v3.0 only, like the rest of the project.
 - Add an entry to `CHANGELOG.md` under a new version, and bump `version:` in
   `plugin.yaml` (SemVer: a new setting or tool is minor, a fix is a patch).
 - Never commit real server URLs, tokens, user ids or usernames — use

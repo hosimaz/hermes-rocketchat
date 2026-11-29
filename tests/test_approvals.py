@@ -80,7 +80,7 @@ def _adapter(rc_config):
     a._ddp = _StubDDP()
     a._rest = _REST()
     a._bot_user_id = "BOTUSERID01"
-    a._bot_username = "orbit"
+    a._bot_username = "agent-1"
     a._strict_mention = True  # the default: every turn needs a mention
     a.handled_events = []
 
@@ -109,7 +109,7 @@ def _post_prompt(run_async, a, *, thread="T1", session=SESSION, **kw):
 
 def _reacted(prompt_id, reactions, rid="ROOM1", tmid="T1"):
     """The prompt document as Rocket.Chat re-sends it after a reaction."""
-    doc = _msg(_id=prompt_id, rid=rid, text="⚠️ …", uid="BOTUSERID01", username="orbit", tmid=tmid)
+    doc = _msg(_id=prompt_id, rid=rid, text="⚠️ …", uid="BOTUSERID01", username="agent-1", tmid=tmid)
     doc["reactions"] = {code: {"usernames": list(users)} for code, users in reactions.items()}
     return doc
 
@@ -223,12 +223,12 @@ def test_only_approve_and_deny_skip_the_mention(run_async, rc_config, blocking, 
 
 
 def test_a_peer_bot_still_needs_a_mention(run_async, rc_config, blocking, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "nova")
+    monkeypatch.setenv("ROCKETCHAT_BOT_PEERS", "agent-2")
     a = _adapter(rc_config)
     a._bot_peers = RocketChatAdapter(rc_config)._bot_peers
     _post_prompt(run_async, a)
     blocking.add(SESSION)
-    run_async(a._handle_inbound(_msg(_id="R1", text="!approve", tmid="T1", username="nova")))
+    run_async(a._handle_inbound(_msg(_id="R1", text="!approve", tmid="T1", username="agent-2")))
     assert a.handled_events == []
 
 
@@ -251,7 +251,7 @@ def test_check_reaction_is_the_typed_approve_from_that_user(run_async, rc_config
     prompt_id = _post_prompt(run_async, a).message_id
     blocking.add(SESSION)
     run_async(a._on_approval_prompt_update(
-        _reacted(prompt_id, {":white_check_mark:": ["orbit", "alice"], ":x:": ["orbit"]})
+        _reacted(prompt_id, {":white_check_mark:": ["agent-1", "alice"], ":x:": ["agent-1"]})
     ))
     event = a.handled_events[-1]
     assert event.text == "/approve"
@@ -268,7 +268,7 @@ def test_cross_reaction_denies(run_async, rc_config, blocking):
     prompt_id = _post_prompt(run_async, a).message_id
     blocking.add(SESSION)
     a._rest.users["alice"] = "USER7"
-    run_async(a._on_approval_prompt_update(_reacted(prompt_id, {":x:": ["orbit", "alice"]})))
+    run_async(a._on_approval_prompt_update(_reacted(prompt_id, {":x:": ["agent-1", "alice"]})))
     assert [e.text for e in a.handled_events] == ["/deny"]
 
 
@@ -277,7 +277,7 @@ def test_the_bots_own_seed_reactions_answer_nothing(run_async, rc_config, blocki
     prompt_id = _post_prompt(run_async, a).message_id
     blocking.add(SESSION)
     run_async(a._on_approval_prompt_update(
-        _reacted(prompt_id, {":white_check_mark:": ["orbit"], ":x:": ["orbit"]})
+        _reacted(prompt_id, {":white_check_mark:": ["agent-1"], ":x:": ["agent-1"]})
     ))
     assert a.handled_events == []
 
@@ -287,7 +287,7 @@ def test_a_reaction_is_acted_on_once(run_async, rc_config, blocking):
     prompt_id = _post_prompt(run_async, a).message_id
     blocking.add(SESSION)
     a._rest.users["alice"] = "USER7"
-    doc = _reacted(prompt_id, {":white_check_mark:": ["orbit", "alice"]})
+    doc = _reacted(prompt_id, {":white_check_mark:": ["agent-1", "alice"]})
     run_async(a._on_approval_prompt_update(doc))
     run_async(a._on_approval_prompt_update(doc))  # re-sent (another reaction, an edit…)
     assert len(a.handled_events) == 1
@@ -350,7 +350,7 @@ def test_ddp_hands_watched_prompt_updates_to_the_adapter(run_async, make_ddp):
     async def feed():
         # the bot's own prompt, re-sent with a reaction: normally dropped twice over
         await ddp._classify_and_dispatch(_reacted("P1", {":white_check_mark:": ["alice"]}) | {
-            "u": {"_id": "BOTUSERID01", "username": "orbit"}})
+            "u": {"_id": "BOTUSERID01", "username": "agent-1"}})
         await ddp._classify_and_dispatch(_reacted("OTHER", {":white_check_mark:": ["alice"]}))
         await ddp.drain()
 

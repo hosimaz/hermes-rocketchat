@@ -477,11 +477,11 @@ def test_list_channels_hides_public_channels_of_private_teams(run_async, world, 
 
 
 def test_add_to_team_needs_the_bot_in_the_room(run_async, world, rc_session, monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_USERNAME", "orbit")
+    monkeypatch.setenv("ROCKETCHAT_USERNAME", "agent-1")
     world.bot_rooms.clear()
     rc_session()
     err = call(run_async, T._add_to_team, team="eng", rooms=["ops"])["error"]
-    assert "add @orbit to #ops first" in err
+    assert "add @agent-1 to #ops first" in err
     assert not posts(world, "channels.addOwner") and not posts(world, "teams.addRooms")
 
 

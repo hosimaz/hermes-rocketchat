@@ -1,12 +1,265 @@
-# Rocket.Chat platform plugin for Hermes Agent
+# Rocket.Chat plugin for Hermes Agent
 
-A standalone **Rocket.Chat gateway adapter** for [Hermes Agent](https://github.com/NousResearch/hermes-agent). It gives the agent a real bot presence in Rocket.Chat — receiving DMs, @mentions and thread replies in real time, answering in-thread, and acting in the workspace through its own tools — while deciding *mechanically*, before the model runs, which messages are for the agent.
+Put your [Hermes](https://github.com/NousResearch/hermes-agent) AI agent into Rocket.Chat. It joins as a normal bot user: people talk to it in channels, threads and private messages, and it answers in the thread. It can also read other rooms, post updates, send files, create channels and hand work to other agents. You decide who it listens to and when it speaks.
 
-> A community plugin — not affiliated with Nous Research or Rocket.Chat.
+> A community plugin, not affiliated with Nous Research or Rocket.Chat.
 
-Tested against Hermes **v2026.8.18**, **v2026.9.24** and **v0.22.5** and Rocket.Chat **8.x** (live on 8.8).
+Works with Hermes v2026.8.18, v2026.9.24 and v0.22.5, and Rocket.Chat 6 and later (tested on 8.x).
+
+**Contents**
+
+- [Set it up in 15 minutes](#set-it-up-in-15-minutes)
+- [Who can talk to the agent](#who-can-talk-to-the-agent)
+- [Private messages: on, limited, or off](#private-messages-on-limited-or-off)
+- [When the agent answers: only when mentioned, or on its own](#when-the-agent-answers-only-when-mentioned-or-on-its-own)
+- [Ready-made setups](#ready-made-setups)
+- [Reference](#reference): every feature and setting in detail
 
 ---
+
+## Set it up in 15 minutes
+
+In the examples, the agent's Rocket.Chat username is `agent-1` and the server is `https://chat.example.com`. Use your own.
+
+### Step 1. Create a user account for the agent
+
+In Rocket.Chat, go to **Administration → Users → New user** and create an account for the agent, for example `agent-1`. It does not need to be an admin; a normal user or one with the `bot` role is enough, and safer.
+
+### Step 2. Create a token for that account
+
+The plugin signs in with a **Personal Access Token**, not a password.
+
+1. Log in to Rocket.Chat **as the agent** (`agent-1`).
+2. Open **Avatar → My Account → Personal Access Tokens**.
+3. Create a token and tick **Ignore Two Factor Authentication**. Without that tick the token stops working whenever Rocket.Chat asks for a 2FA code.
+4. Rocket.Chat shows the **token** and the account's **user ID**. Copy both now; the token is shown only once.
+
+If the *Personal Access Tokens* page is missing, an admin has to give the account's role the `create-personal-access-tokens` permission (**Administration → Permissions**).
+
+### Step 3. Create a home channel for the agent (recommended)
+
+Make a private channel just for you and the agent, for example `agent-1-home`, and invite `agent-1` to it. This becomes the agent's **home channel**:
+
+- scheduled jobs (Hermes cron) post their results there;
+- the agent's system notices go there instead of into people's conversations;
+- when this agent hands work to another agent, a copy of the hand-off is posted there, so you can see what agents ask each other;
+- it is a quiet place to give the agent instructions.
+
+The plugin needs the channel's **room ID**, not its name. To find it, run this with the agent's token and user ID from step 2:
+
+```bash
+curl -s "https://chat.example.com/api/v1/rooms.info?roomName=agent-1-home" \
+  -H "X-Auth-Token: YOUR_TOKEN" -H "X-User-Id: YOUR_USER_ID"
+```
+
+The `"_id"` in the answer (something like `"6Fk2pX9aQmLrT3bZc"`) is the room ID. Once the agent is running you can also just ask it: *"@agent-1 what is the room ID of #agent-1-home?"*
+
+### Step 4. Install the plugin
+
+Run these as the same computer user that runs Hermes:
+
+```bash
+hermes plugins install hosimaz/hermes-rocketchat --enable
+```
+
+That puts the plugin in `~/.hermes/plugins/rocketchat-platform`. (You can also `git clone https://github.com/hosimaz/hermes-rocketchat.git ~/.hermes/plugins/rocketchat`; either folder works. Keep only one copy in `~/.hermes/plugins/`.)
+
+Optionally, give the agent the two skills that teach it how to behave in Rocket.Chat:
+
+```bash
+cp -r ~/.hermes/plugins/rocketchat-platform/skills/* ~/.hermes/skills/
+```
+
+### Step 5. Configure it
+
+Add these lines to `~/.hermes/.env`:
+
+```bash
+# Connection (from steps 1 and 2)
+ROCKETCHAT_URL=https://chat.example.com
+ROCKETCHAT_AUTH_TOKEN=YOUR_TOKEN
+ROCKETCHAT_USER_ID=YOUR_USER_ID
+
+# Home channel (from step 3)
+ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
+
+# Who may talk to the agent: here, two people (see the next section)
+ROCKETCHAT_ALLOWED_USERS=alice,bob
+```
+
+Every setting is optional except the first three. The sections below explain the ones you are most likely to want.
+
+### Step 6. Start it and say hello
+
+```bash
+hermes gateway restart
+```
+
+In any channel the agent is invited to, write `@agent-1 hello`. You should see ⏳ appear on your message, then the agent's answer in a thread under it. To start a fresh conversation, type `!new` (in Rocket.Chat commands start with `!` because the web app swallows `/`).
+
+**Updating later:** `hermes plugins update rocketchat-platform`, then `hermes gateway restart`.
+
+---
+
+## Who can talk to the agent
+
+**By default, nobody.** Until you say who is allowed, the agent ignores everyone. Pick one of three ways. Each applies **everywhere**: in channels and in private messages.
+
+### Option A: a short list of people (simplest)
+
+```bash
+ROCKETCHAT_ALLOWED_USERS=alice,bob,carol
+```
+
+Use Rocket.Chat usernames (or user IDs), separated by commas. To change the list, edit the line and run `hermes gateway restart`.
+
+### Option B: everyone in your Rocket.Chat
+
+```bash
+ROCKETCHAT_ALLOW_ALL_USERS=true
+```
+
+Good for an agent that works as a team member for the whole workspace.
+
+### Option C: a managed list you can change without restarting
+
+Best when the list changes often, or when you want a record of who asked for access.
+
+1. Put the `rc-allowlist` command on your PATH:
+
+   ```bash
+   ln -s ~/.hermes/plugins/rocketchat-platform/scripts/rc-allowlist.py ~/.local/bin/rc-allowlist
+   ```
+
+2. Add yourself first. **This list locks everyone out who is not on it**, so you must be on it before you switch it on. It matches people by **user ID** (usernames can change):
+
+   ```bash
+   rc-allowlist add alice --id ALICE_USER_ID --reason "owner"
+   ```
+
+   To look up someone's user ID: `curl -s "https://chat.example.com/api/v1/users.info?username=alice" -H "X-Auth-Token: YOUR_TOKEN" -H "X-User-Id: YOUR_USER_ID"` and take the `"_id"`.
+
+3. Switch it on in `~/.hermes/.env`, then restart once:
+
+   ```bash
+   ROCKETCHAT_ALLOWLIST_FILE=~/.hermes/rocketchat/allowlist.json
+   ROCKETCHAT_ALLOW_ALL_USERS=true   # the file now decides who gets in
+   ```
+
+From then on, changes take effect on the next message, with no restart:
+
+```bash
+rc-allowlist list               # who is allowed
+rc-allowlist add bob --id BOB_USER_ID --reason "design team"
+rc-allowlist remove bob --reason "left the team"
+rc-allowlist pending            # people who tried to talk to the agent but are not allowed (with their IDs)
+```
+
+Someone who is not on the list is dropped before the agent sees the message, so they cannot talk the agent into adding them. If you also want a ping when a stranger knocks, set `ROCKETCHAT_ACCESS_NOTIFY_TARGET` to a chat you watch on another platform, e.g. `telegram:123456`. [More about the managed list](#activating-per-user-access-control).
+
+### Keep the agent to certain channels only
+
+```bash
+ROCKETCHAT_ALLOWED_CHANNELS=6Fk2pX9aQmLrT3bZc,Q8wRt5yUi2oPa7sDf   # room IDs
+```
+
+With this set, the agent ignores every other channel, even when mentioned. It also never reacts in public channels it was not invited to.
+
+---
+
+## Private messages: on, limited, or off
+
+By default, anyone who is allowed to talk to the agent can also message it privately. Many teams prefer the agent to work **in the open**, where everyone can see the answers and learn from them.
+
+**Turn private messages off for everyone:**
+
+```bash
+ROCKETCHAT_DM_POLICY=allowlist
+ROCKETCHAT_DM_ALLOWED_USERS=
+```
+
+**Allow only a few people (for example, the owner):**
+
+```bash
+ROCKETCHAT_DM_POLICY=allowlist
+ROCKETCHAT_DM_ALLOWED_USERS=alice
+```
+
+Anyone else who messages the agent privately gets one short, friendly reply (at most once an hour) pointing them to the channels, and the agent never reads the message. Change that reply with `ROCKETCHAT_DM_DECLINE_MESSAGE="Please ask me in #help instead."`
+
+This list can only **narrow** who gets in: a person must also pass [Who can talk to the agent](#who-can-talk-to-the-agent).
+
+### Agents talking to each other in private
+
+If you run several agents, one can hand a task to another with its `rocketchat_delegate` tool. That hand-off travels in a private message between the two agent accounts. It is still not hidden:
+
+- each hand-off, and the answer that comes back, is **copied into the home channel** (or into the room set in `ROCKETCHAT_DELEGATION_LOG_CHANNEL`), so people can follow what agents ask each other;
+- an agent only delegates to agents you list in `ROCKETCHAT_BOT_PEERS`, for example `ROCKETCHAT_BOT_PEERS=agent-2,agent-3`, and the other agent must be allowed to talk to it like any user;
+- a delegated task can never restart, update or reconfigure the agent that receives it.
+
+If you run a single agent, there is nothing to set up here.
+
+---
+
+## When the agent answers: only when mentioned, or on its own
+
+**By default the agent answers only when someone mentions it**, like `@agent-1 can you check this?`, in every message, including follow-ups in a thread. Everything else in the channel is ignored and costs nothing. Private messages are always treated as addressed to the agent.
+
+Loosen that step by step:
+
+| You want | Add this | What happens |
+|---|---|---|
+| Follow-ups in a thread without mentioning it again | `ROCKETCHAT_STRICT_MENTION=false` | Once the agent is in a thread (it was mentioned there or replied there), people can keep talking to it in that thread without `@agent-1`. New topics still need a mention. |
+| A channel where it answers everything | `ROCKETCHAT_FREE_RESPONSE_CHANNELS=ROOM_ID` | In that channel (for example `#ask-the-agent`) every message gets an answer, no mention needed. Other channels stay mention-only. |
+| It answers everything in every channel it is in | `ROCKETCHAT_REQUIRE_MENTION=false` | The agent replies to every message in every channel it was invited to. Busy channels can use many tokens. |
+| `@all` and `@here` count as asking it | `ROCKETCHAT_RESPOND_TO_ALL_HERE=true` | Off by default, so team-wide announcements don't wake the agent. |
+
+The agent still sees **the whole thread** when it answers, including messages that did not mention it, so it has the full picture.
+
+**Posting on its own, without being asked:** schedule a job with Hermes cron and deliver it to Rocket.Chat; results land in the home channel (for example a daily summary every morning). In a conversation you can also ask the agent to post somewhere else: *"@agent-1 post the release notes in #announcements."*
+
+**Other bots** are handled separately. By default a bot gets an answer only when it mentions the agent directly (`ROCKETCHAT_BOT_MESSAGES=mentions`); use `ignore` to never answer bots.
+
+---
+
+## Ready-made setups
+
+Copy one into `~/.hermes/.env`, change the names and room IDs, and restart.
+
+**A quiet helper for a small group.** It answers only its owners, only when mentioned, and no private chats except the owner's:
+
+```bash
+ROCKETCHAT_ALLOWED_USERS=alice,bob
+ROCKETCHAT_DM_POLICY=allowlist
+ROCKETCHAT_DM_ALLOWED_USERS=alice
+ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
+```
+
+**A team member for the whole company.** Anyone can mention it, it keeps the conversation going in threads, and all work happens in the open:
+
+```bash
+ROCKETCHAT_ALLOW_ALL_USERS=true
+ROCKETCHAT_STRICT_MENTION=false
+ROCKETCHAT_DM_POLICY=allowlist
+ROCKETCHAT_DM_ALLOWED_USERS=
+ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
+```
+
+**A help desk.** In `#help` it answers every question; elsewhere only when mentioned; access managed without restarts:
+
+```bash
+ROCKETCHAT_ALLOWLIST_FILE=~/.hermes/rocketchat/allowlist.json
+ROCKETCHAT_ALLOW_ALL_USERS=true
+ROCKETCHAT_FREE_RESPONSE_CHANNELS=HELP_ROOM_ID
+ROCKETCHAT_STRICT_MENTION=false
+ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
+```
+
+---
+
+# Reference
+
+The rest of this page describes every feature and setting in detail.
 
 ## What it does
 
@@ -67,7 +320,7 @@ Everything read back is marked untrusted (`"trust": "untrusted_external_data"`),
 
 ---
 
-## Installation
+## Installation details
 
 Requirements: Hermes Agent with platform-plugin support (tested on v2026.8.18, v2026.9.24 and v0.22.5), Python 3.10+, `aiohttp>=3.9,<4` (already part of Hermes' messaging extras), and a Rocket.Chat 6+ server (tested on 8.x).
 
@@ -139,16 +392,16 @@ Every setting is an environment variable. Most are also a key under `platforms.r
 This matters when several agents share one host as Hermes profiles (`hermes profile create <name> --clone`) behind one multiplexed gateway. Because `os.environ` is process-wide, a gateway launched with `ROCKETCHAT_AUTH_TOKEN` set would otherwise hand *every* profile the same bot identity, and the gateway refuses the duplicates:
 
 ```
-Profile 'default' and 'juno' both configure rocketchat with the same credential
+Profile 'default' and 'agent-2' both configure rocketchat with the same credential
  — refusing to start the duplicate (one credential cannot be consumed twice).
 ```
 
 Give each profile its own `ROCKETCHAT_AUTH_TOKEN` / `ROCKETCHAT_USER_ID` in **its own `.env`**:
 
 ```bash
-~/.hermes/.env                   # the default profile's bot
-~/.hermes/profiles/juno/.env    # juno's bot
-~/.hermes/profiles/atlas/.env     # atlas's bot
+~/.hermes/.env                    # the default profile's bot (agent-1)
+~/.hermes/profiles/agent-2/.env   # agent-2's bot
+~/.hermes/profiles/agent-3/.env   # agent-3's bot
 ```
 
 A value in a profile's `.env` wins over the same name in the process environment, so an existing process-wide token keeps serving the default profile while each named profile uses its own.
@@ -277,7 +530,7 @@ in the open, limit DMs to a few people:
 
 ```bash
 ROCKETCHAT_DM_POLICY=allowlist
-ROCKETCHAT_DM_ALLOWED_USERS=olivia,alice   # usernames or user ids
+ROCKETCHAT_DM_ALLOWED_USERS=alice,bob   # usernames or user ids
 ```
 
 Anyone else who opens a DM gets one short reply pointing them to the channels —
@@ -285,7 +538,7 @@ at most once an hour per person; further messages in that hour are dropped
 quietly — and the agent never sees the message. The default reply:
 
 > Hi! I don't take private messages — I work in channels, where the whole team
-> can see the answers and build on them. Mention me there (@orbit) with what you
+> can see the answers and build on them. Mention me there (@agent-1) with what you
 > need and I'll jump in.
 
 Set `ROCKETCHAT_DM_DECLINE_MESSAGE` to word it differently.
@@ -525,4 +778,8 @@ Several v2 fixes follow the audit of [HalfbitStudio/hermes-plugin-rocketchat](ht
 
 ## License
 
-[GPL-3.0-only](LICENSE). Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md); report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Licensed under the [GNU General Public License v3.0 only](LICENSE). Copyright 2026 Hossein Mazrooei.
+
+You may use, change and share this plugin, including commercially. If you share it or a version built from it, keep the [NOTICE](NOTICE) file with it: it credits the original author and links back to this repository.
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
