@@ -194,26 +194,74 @@ def test_is_connected_uses_hermes_cli_config(monkeypatch):
 # --------------------------------------------------------------------------- #
 # Redaction (RC PAT masked)
 # --------------------------------------------------------------------------- #
-def test_redact_patch_masks_bare_json_token():
-    # Importing the plugin runs redact_patch at import (via __init__), but to be
-    # robust we import the patch module directly and assert the wrap is live.
-    import plugins.rocketchat.redact_patch  # noqa: F401  (import-time install)
+def _register_redaction(ctx):
+    import plugins.rocketchat.redaction as redaction
+
+    redaction.register(ctx)
+    return redaction, ctx
+
+
+def test_redaction_every_pattern_is_accepted_by_hermes_rules(mock_ctx):
+    import agent.redact as stub
+
+    redaction, ctx = _register_redaction(mock_ctx)
+    assert ctx.redaction_patterns == redaction.PATTERNS
+    assert all(p in stub._plugin_patterns for p in redaction.PATTERNS)
+
+
+@pytest.mark.parametrize("line", [
+    'DDP login frame {{"resume":"{t}"}} sent',
+    '{{"authToken":"{t}","userId":"u"}}',
+    '{{"auth_token" : "{t}"}}',
+    '{{"token":"{t}"}}',
+    '{{"X-Auth-Token":"{t}"}}',
+    'GET /api/v1/me?authToken={t}&userId=u',
+    'GET /x?rc_token={t}',
+    'GET /x?a=1&token={t}',
+    'GET /x?auth_token={t}',
+])
+def test_redaction_masks_rocketchat_token_forms(line, mock_ctx):
     from agent.redact import redact_sensitive_text
 
+    _register_redaction(mock_ctx)
     secret = "AbCdEf0123456789_aBcDeFgHiJkLmNoPqRsTuV"
-    line = f'DDP login frame {{"resume":"{secret}"}} sent'
-    out = redact_sensitive_text(line)
+    out = redact_sensitive_text(line.format(t=secret))
     assert secret not in out
-    assert "***" in out
+    assert secret[:-4] not in out  # at most the last four characters survive
 
 
-def test_redact_patch_masks_authtoken_body():
-    import plugins.rocketchat.redact_patch  # noqa: F401
+def test_redaction_leaves_short_values_and_prose_alone(mock_ctx):
     from agent.redact import redact_sensitive_text
 
-    secret = "ZZ9p4dF7QwErTyUiOpAsDfGhJkLxCvBnM1234567"
-    out = redact_sensitive_text(f'{{"authToken":"{secret}","userId":"u"}}')
-    assert secret not in out
+    _register_redaction(mock_ctx)
+    for text in ('{"token":"short"}', "the token=abc is fine", "resume your work"):
+        assert redact_sensitive_text(text) == text
+
+
+def test_redaction_without_the_hermes_hook_is_a_no_op():
+    import plugins.rocketchat.redaction as redaction
+
+    assert redaction.register(object()) == 0
+
+
+def test_redaction_hook_failure_never_raises():
+    import plugins.rocketchat.redaction as redaction
+
+    class Broken:
+        def register_redaction_patterns(self, patterns):
+            raise RuntimeError("boom")
+
+    assert redaction.register(Broken()) == 0
+
+
+def test_plugin_never_rebinds_hermes_redact(mock_ctx):
+    import agent.redact as stub
+    import plugins.rocketchat  # noqa: F401
+
+    before = (stub.redact_sensitive_text, stub.redact_terminal_output)
+    register(mock_ctx)
+    assert (stub.redact_sensitive_text, stub.redact_terminal_output) == before
+    assert mock_ctx.redaction_patterns  # register() wires masking through the public hook
 
 
 def test_redact_header_form_already_covered():

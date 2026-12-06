@@ -603,16 +603,65 @@ def _install_core_stubs() -> None:
     # patch only needs to add the bare JSON-body token form.
     _HEADER_RE = _re.compile(r"(?i)(x-auth-token\s*:\s*)(\S+)")
 
+    # Plugin-registered patterns, modelled on Hermes 0.22.5 ``agent.redact``:
+    # same acceptance rules, same ``(?<!word)(…)(?!word)`` matcher, and the
+    # whole match masked keeping its first 6 and last 4 characters.
+    _plugin_patterns: list = []
+    _plugin_re = [None]
+
+    def _literal_prefix(pattern):
+        out = []
+        for ch in pattern:
+            if ch in "\\[](){}.*+?|^$":
+                break
+            out.append(ch)
+        return "".join(out)
+
+    def register_redaction_patterns(patterns, source="plugin"):
+        accepted = 0
+        for pattern in patterns or []:
+            if not isinstance(pattern, str) or not pattern.strip():
+                continue
+            pattern = pattern.strip()
+            try:
+                _re.compile(pattern)
+            except _re.error:
+                continue
+            depth, top_alt = 0, False
+            for i, ch in enumerate(pattern):
+                if ch == "(" and (i == 0 or pattern[i - 1] != "\\"):
+                    depth += 1
+                elif ch == ")" and pattern[i - 1] != "\\":
+                    depth -= 1
+                elif ch == "|" and depth == 0:
+                    top_alt = True
+            if top_alt or len(_literal_prefix(pattern)) < 2 or pattern in _plugin_patterns:
+                continue
+            _plugin_patterns.append(pattern)
+            accepted += 1
+        if _plugin_patterns:
+            _plugin_re[0] = _re.compile(
+                r"(?<![A-Za-z0-9_-])(" + "|".join(_plugin_patterns) + r")(?![A-Za-z0-9_-])")
+        return accepted
+
+    def _mask(token):
+        return token[:6] + "..." + token[-4:] if len(token) >= 18 else "***"
+
     def redact_sensitive_text(text, *, force=False, code_file=False, file_read=False):
         if not text:
             return text
-        return _HEADER_RE.sub(r"\1***", text)
+        text = _HEADER_RE.sub(r"\1***", text)
+        if _plugin_re[0] is not None:
+            text = _plugin_re[0].sub(lambda m: _mask(m.group(1)), text)
+        return text
 
     def redact_terminal_output(text, *args, **kwargs):
         return redact_sensitive_text(text)
 
     redact_mod.redact_sensitive_text = redact_sensitive_text
     redact_mod.redact_terminal_output = redact_terminal_output
+    redact_mod.register_redaction_patterns = register_redaction_patterns
+    redact_mod._plugin_patterns = _plugin_patterns
 
     # ------------------------- gateway.session_context --------------------- #
     # Mirrors the real module's surface the plugin reads: ``_VAR_MAP`` (name ->
@@ -737,6 +786,12 @@ class MockPluginContext:
 
     def __init__(self) -> None:
         self.register_calls: List[Dict[str, Any]] = []
+
+    def register_redaction_patterns(self, patterns) -> int:
+        from agent.redact import register_redaction_patterns
+
+        self.redaction_patterns = list(patterns)
+        return register_redaction_patterns(patterns, source="plugin:rocketchat-platform")
 
     def register_platform(self, **kwargs) -> None:
         self.register_calls.append(kwargs)

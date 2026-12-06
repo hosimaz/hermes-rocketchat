@@ -327,7 +327,7 @@ Everything read back is marked untrusted (`"trust": "untrusted_external_data"`),
 
 ## Installation details
 
-Requirements: Hermes Agent with platform-plugin support (tested on v2026.8.18, v2026.9.24 and v0.22.5), Python 3.10+, `aiohttp>=3.9,<4` (already part of Hermes' messaging extras), and a Rocket.Chat 6+ server (tested on 8.x).
+Requirements: Hermes Agent 0.22.5 or later (it registers its token-masking patterns through `ctx.register_redaction_patterns`; tested on v0.22.5), Python 3.10+, `aiohttp>=3.9,<4` (already part of Hermes' messaging extras), and a Rocket.Chat 6+ server (tested on 8.x).
 
 Run these as the user the Hermes gateway runs as.
 
@@ -786,7 +786,7 @@ Module map:
 | `settings.py` | configuration readers |
 | `profile_env.py` | per-profile credential resolution for multi-profile gateways |
 | `format.py` | outbound formatting, UTF-16 length, message ids |
-| `env_scrub.py`, `redact_patch.py` | keep the token out of child processes and logs |
+| `env_scrub.py`, `redaction.py` | keep the token out of child processes and logs |
 
 ## Credits
 

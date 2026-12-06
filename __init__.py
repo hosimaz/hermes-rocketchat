@@ -20,17 +20,12 @@ Modules:
   * ``settings``   — configuration readers
   * ``format``     — outbound formatting and message-size units
 
-Two modules are imported for an import-time side effect, each wrapped so a
-failure can never block plugin load: ``redact_patch`` masks bare Rocket.Chat
-tokens in logs, and ``env_scrub`` keeps the bot's credentials out of the
-processes the agent spawns.
+``env_scrub`` is imported for an import-time side effect, wrapped so a failure
+can never block plugin load: it keeps the bot's credentials out of the
+processes the agent spawns. ``redaction`` registers the token-masking patterns
+from ``register()`` through Hermes' public hook.
 """
 from __future__ import annotations
-
-try:  # pragma: no cover - defensive import guard
-    from . import redact_patch as _redact_patch  # noqa: F401
-except Exception:  # pragma: no cover
-    pass
 
 try:  # pragma: no cover - defensive import guard
     from . import env_scrub as _env_scrub  # noqa: F401

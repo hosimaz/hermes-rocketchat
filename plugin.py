@@ -247,6 +247,12 @@ def register(ctx) -> None:
     real ``PlatformEntry`` field.
     """
     _register_tools(ctx)
+    try:
+        from . import redaction
+
+        redaction.register(ctx)
+    except Exception:  # pragma: no cover - masking must never block plugin load
+        logger.debug("rocketchat: redaction patterns not registered", exc_info=True)
     ctx.register_platform(
         name="rocketchat",
         label="Rocket.Chat",

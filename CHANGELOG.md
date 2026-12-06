@@ -1,5 +1,21 @@
 # Changelog — Rocket.Chat plugin
 
+## 2.8.0 — 2026-12-06
+
+### Changed
+- **Token masking goes through Hermes' public hook.** Rocket.Chat tokens in
+  JSON bodies (`"resume":"…"`, `"authToken":"…"`, …) and query strings
+  (`?authToken=…`, `&rc_token=…`, …) are registered with
+  `ctx.register_redaction_patterns` instead of the plugin rewiring
+  `agent.redact` at runtime, which `hermes plugins validate` rejects. The
+  same forms are masked, now Hermes' way: the match keeps its first six and
+  last four characters, the first six being the key name.
+- Needs Hermes 0.22.5 or later (`requires_hermes`). On an older Hermes the
+  plugin still loads and those two forms are not masked.
+
+### Removed
+- `redact_patch.py`.
+
 ## 2.7.0 — 2026-11-29
 
 ### Changed
