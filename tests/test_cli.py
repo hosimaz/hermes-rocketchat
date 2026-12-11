@@ -128,3 +128,37 @@ def test_cli_is_registered_with_the_platform():
 
     register(Ctx())
     assert seen == {"platform": "rocketchat", "cli": "rocketchat"}
+
+
+def test_status_check_fails_when_the_server_cannot_be_reached(monkeypatch, capsys):
+    monkeypatch.setenv("ROCKETCHAT_URL", "http://127.0.0.1:9")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat_secret_value")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "uid1")
+
+    assert _run("status", "--check") == 1
+    out = capsys.readouterr().out
+    assert "Cannot reach http://127.0.0.1:9" in out and "pat_secret_value" not in out
+
+
+def test_status_check_reports_a_refused_token(monkeypatch, capsys):
+    import io
+    import urllib.error
+
+    monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat_secret_value")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "uid1")
+
+    def refuse(request, **kwargs):
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", refuse)
+    assert _run("status", "--check") == 1
+    assert "refused" in capsys.readouterr().out
+
+
+def test_the_owner_is_told_the_command_for_this_profile(monkeypatch, tmp_path):
+    assert paths.cli_prefix() == "hermes rocketchat"
+    named = tmp_path / "profiles" / "agent-4"
+    named.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(named))
+    assert paths.cli_prefix() == "hermes -p agent-4 rocketchat"

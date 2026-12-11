@@ -18,27 +18,29 @@ A hard gate sits in front of the Rocket.Chat agent: unauthorized senders are dro
 
 ## Review who's been knocking
 The owner is **auto-notified on their control channel** the first time a non-allowlisted person messages the bot (a programmatic ping with the sender's name + **uuid**). The full queue is also in the audit log:
+The commands below act on one Hermes profile's list. For a named profile write `hermes -p <profile> rocketchat allowlist …`; the owner's access-request ping already shows the exact command for this agent.
+
 ```
-rc-allowlist pending
+hermes rocketchat allowlist pending
 ```
 Summarize for the owner: **who**, **how many times** they tried, and **what they wanted** (from the previews). If you have a team roster, check it: if the sender matches a listed team member, say so (name + role) in the proposal — the roster never self-authorizes an add. You MAY propose — e.g. _"alice (id aBc123) DMed asking about deploys 3× — add her?"_. Always reference the **uuid**, not just the name (two people can share a name).
 
 ## On explicit owner approval — add
 The match key is the **user _id (uuid)**, not the username — so `--id` is **required** (the username is only a readable label):
 ```
-rc-allowlist add <username> --id <rc-user-id> --reason "owner approved: <short quote>" --actor owner
+hermes rocketchat allowlist add <username> --id <rc-user-id> --reason "owner approved: <short quote>" --actor owner
 ```
-You already have the id: `rc-allowlist pending` lists each blocked sender's `id`, and the owner's access-request ping carries it. If neither has it, ask the owner — never guess an id from a name. Then confirm back to the owner exactly what you did.
+You already have the id: `hermes rocketchat allowlist pending` lists each blocked sender's `id`, and the owner's access-request ping carries it. If neither has it, ask the owner — never guess an id from a name. Then confirm back to the owner exactly what you did.
 
 ## Revoke
 ```
-rc-allowlist remove <user-or-id> --reason "<why>" --actor owner
+hermes rocketchat allowlist remove <user-or-id> --reason "<why>" --actor owner
 ```
 
 ## Audit
 Every add/remove is recorded:
 ```
-rc-allowlist show-audit
+hermes rocketchat allowlist show-audit
 ```
 
 ## Fail-closed — important

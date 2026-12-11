@@ -19,7 +19,7 @@ from .profile_env import _hermes_home, resolve
 
 DATA_NAME = "rocketchat"
 
-__all__ = ["data_dir", "allowlist_file", "audit_file", "DATA_NAME"]
+__all__ = ["data_dir", "allowlist_file", "audit_file", "cli_prefix", "DATA_NAME"]
 
 
 def data_dir(create: bool = False) -> Path:
@@ -62,3 +62,11 @@ def audit_file(allow_path: Path) -> Path:
     if configured:
         return Path(os.path.expanduser(configured))
     return Path(os.path.splitext(str(allow_path))[0] + "-audit.log")
+
+
+def cli_prefix() -> str:
+    """``hermes rocketchat`` as the operator must type it for THIS profile."""
+    home = _hermes_home()
+    if home is not None and Path(home).parent.name == "profiles":
+        return f"hermes -p {Path(home).name} rocketchat"
+    return "hermes rocketchat"

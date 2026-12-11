@@ -436,7 +436,9 @@ class RocketChatAdapter(BasePlatformAdapter):
                 self._notified.clear()
             self._notified[uid] = now
             uname = (u or {}).get("username") or "(unknown)"
-            cmd = f'rc-allowlist add {uname} --id {uid} --reason "approved by owner"'
+            from .paths import cli_prefix
+
+            cmd = f'{cli_prefix()} allowlist add {uname} --id {uid} --reason "approved by owner"'
             text = (
                 "\U0001f514 Rocket.Chat access request\n"
                 f"@{uname} (id: {uid}) is not on the allowlist but messaged the bot.\n"
