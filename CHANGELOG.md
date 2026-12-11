@@ -7,8 +7,7 @@
   (`ROCKETCHAT_AUTH_TOKEN`, alias `ROCKETCHAT_TOKEN`), `ROCKETCHAT_PASSWORD`
   and `ROCKETCHAT_USER_ID` come from the profile's `.env`, its secret sources
   and administrator-managed values, and never from the process environment.
-  This is the rule the other plugins of this set already follow. It holds in
-  every mode: a terminal command, a single-profile gateway, and each profile
+  It holds in every mode: a terminal command, a single-profile gateway, and each profile
   of a multi-profile gateway including the one it was started as. Ordinary
   settings (URL, gating, paths) still fall back to the process environment.
 - `is_connected` reads through the same resolver as the adapter, so setup

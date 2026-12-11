@@ -6,8 +6,7 @@ served by one multiplexed gateway process. ``os.getenv`` is process-wide, so it
 can never be the source of a bot's identity.
 
 **Credentials** (``CREDENTIALS``: the token, its alias, the password and the
-paired user id) come only from the profile itself, the same rule the other
-plugins of this set follow:
+paired user id) come only from the profile itself:
 
 1. **The secret scope Hermes bound for a routed profile** (a profile other than
    the one the process was started as). It is built from that profile's files
