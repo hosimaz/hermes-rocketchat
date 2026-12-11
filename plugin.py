@@ -89,15 +89,12 @@ def validate_config(config) -> bool:
 
 
 def is_connected(config) -> bool:
-    """True when URL + token + user id are all present (test-patchable path)."""
-    from hermes_cli.config import get_env_value
+    """True when URL + token + user id are all present for the active profile.
 
-    url = (get_env_value("ROCKETCHAT_URL") or "").strip()
-    tok = (
-        get_env_value("ROCKETCHAT_AUTH_TOKEN") or get_env_value("ROCKETCHAT_TOKEN") or ""
-    ).strip()
-    uid = (get_env_value("ROCKETCHAT_USER_ID") or "").strip()
-    return bool(url and tok and uid)
+    Reads through the same resolver as the adapter, so the setup screens never
+    report "connected" for a bot whose credentials the adapter will not use.
+    """
+    return bool(base_url() and auth_token() and bot_user_id())
 
 
 def _env_enablement() -> Optional[dict]:
@@ -160,11 +157,10 @@ def _apply_yaml_config(yaml_cfg: dict, rc_cfg: dict) -> Optional[dict]:
 def interactive_setup() -> None:
     """Guide the operator through Rocket.Chat bot setup.
 
-    Pins the SAME module ``is_connected`` patches (``hermes_cli.config``) so tests
-    stay coherent. Persists each value via ``save_env_value`` (writes
-    ``~/.hermes/.env``). The PAT prompt is password-masked.
+    Persists each value via ``save_env_value`` (the active profile's ``.env``).
+    The PAT prompt is password-masked.
     """
-    from hermes_cli.config import get_env_value, save_env_value
+    from hermes_cli.config import save_env_value
     from hermes_cli.cli_output import (
         print_header,
         print_info,
@@ -174,7 +170,7 @@ def interactive_setup() -> None:
     )
 
     print_header("Rocket.Chat")
-    existing = get_env_value("ROCKETCHAT_AUTH_TOKEN") or get_env_value("ROCKETCHAT_TOKEN")
+    existing = auth_token()
     if existing:
         print_info("Rocket.Chat: already configured")
         if not prompt_yes_no("Reconfigure Rocket.Chat?", False):

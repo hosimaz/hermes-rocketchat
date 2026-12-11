@@ -7,6 +7,8 @@ from typing import Any, Dict, List
 
 import pytest
 
+from _profile import del_secret, set_secret
+
 from plugins.rocketchat import tools as T
 
 BOT = "BOTUSERID01"
@@ -111,8 +113,8 @@ def world(monkeypatch):
     monkeypatch.setattr(T, "_Api", lambda: FakeApi(w))
     monkeypatch.setattr(T, "_MEMBERSHIP_CACHE", {})
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat_x")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", BOT)
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat_x")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", BOT)
     return w
 
 

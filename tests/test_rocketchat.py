@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import pytest
 
+from _profile import del_secret, set_secret
+
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import SendResult
 from plugins.rocketchat.adapter import MAX_MESSAGE_LENGTH, RocketChatAdapter, _random_message_id
@@ -67,8 +69,8 @@ def test_register_passes_expected_kwargs(mock_ctx):
 # --------------------------------------------------------------------------- #
 def test_config_from_env_basic(monkeypatch):
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com/")  # trailing slash
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat_primary")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "UID9")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat_primary")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "UID9")
     monkeypatch.setenv("ROCKETCHAT_USERNAME", "agent-1")
 
     a = RocketChatAdapter(PlatformConfig(extra={}))
@@ -81,8 +83,8 @@ def test_config_from_env_basic(monkeypatch):
 def test_config_token_alias(monkeypatch):
     # ROCKETCHAT_TOKEN is the back-compat alias; used only if AUTH_TOKEN unset.
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_TOKEN", "pat_alias")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "UID9")
+    set_secret(monkeypatch, "ROCKETCHAT_TOKEN", "pat_alias")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "UID9")
 
     a = RocketChatAdapter(PlatformConfig(extra={}))
     assert a._token == "pat_alias"
@@ -90,9 +92,9 @@ def test_config_token_alias(monkeypatch):
 
 def test_config_auth_token_wins_over_alias(monkeypatch):
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat_primary")
-    monkeypatch.setenv("ROCKETCHAT_TOKEN", "pat_alias")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "UID9")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat_primary")
+    set_secret(monkeypatch, "ROCKETCHAT_TOKEN", "pat_alias")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "UID9")
 
     a = RocketChatAdapter(PlatformConfig(extra={}))
     assert a._token == "pat_primary"
@@ -158,8 +160,8 @@ def test_check_requirements_missing(monkeypatch):
 
 def test_check_requirements_present(monkeypatch):
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "t")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "u")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "t")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "u")
     assert check_requirements() is True
 
 
@@ -175,19 +177,15 @@ def test_validate_config_accepts_full():
     assert validate_config(cfg) is True
 
 
-def test_is_connected_uses_hermes_cli_config(monkeypatch):
-    # is_connected reads via hermes_cli.config.get_env_value — patch THAT.
-    import hermes_cli.config as hc
-
-    store = {
-        "ROCKETCHAT_URL": "https://chat.example.com",
-        "ROCKETCHAT_AUTH_TOKEN": "tok",
-        "ROCKETCHAT_USER_ID": "uid",
-    }
-    monkeypatch.setattr(hc, "get_env_value", lambda k: store.get(k), raising=True)
+def test_is_connected_reads_the_profile_like_the_adapter(monkeypatch):
+    """Setup screens and the adapter must agree on whether the bot is configured."""
+    monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "tok")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "uid")
     assert is_connected(PlatformConfig()) is True
 
-    store.pop("ROCKETCHAT_USER_ID")
+    del_secret(monkeypatch, "ROCKETCHAT_USER_ID")
+    monkeypatch.setenv("ROCKETCHAT_USER_ID", "ambient-uid")  # not the profile's: ignored
     assert is_connected(PlatformConfig()) is False
 
 
@@ -325,8 +323,8 @@ def test_standalone_send_missing_config_returns_error(run_async):
 
 def test_standalone_send_rejects_control_chars(run_async, monkeypatch):
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "t")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "u")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "t")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "u")
     res = run_async(_standalone_send(PlatformConfig(extra={}), "ROOM\r\n1", "hi"))
     assert "error" in res
     assert "invalid chat_id" in res["error"]
@@ -336,8 +334,8 @@ def test_standalone_send_success(run_async, monkeypatch, fake_session_factory):
     import aiohttp
 
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "tok")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "uid")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "tok")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "uid")
 
     factory, calls = fake_session_factory
     from conftest import FakeResponse
@@ -372,8 +370,8 @@ def test_standalone_send_http_error(run_async, monkeypatch, fake_session_factory
     import aiohttp
 
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "tok")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "uid")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "tok")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "uid")
 
     factory, calls = fake_session_factory
     from conftest import FakeResponse

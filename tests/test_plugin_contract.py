@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from _profile import del_secret, set_secret
+
 from conftest import STUBBED_CORE
 from plugins.rocketchat import env_scrub
 from plugins.rocketchat.plugin import PLATFORM_HINT, _apply_yaml_config, register
@@ -115,7 +117,7 @@ def test_env_scrub_no_op_without_hermes_internals(monkeypatch):
 
 @pytest.mark.skipif(STUBBED_CORE, reason="needs the real Hermes core")
 def test_env_scrub_against_the_real_terminal_env(monkeypatch):
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "secret-value-1234567890")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "secret-value-1234567890")
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
     env_scrub.install()
     import os
@@ -149,8 +151,8 @@ def test_standalone_splits_long_text_in_utf16_units(run_async, monkeypatch, fake
 
     monkeypatch.setattr(aiohttp, "ClientSession", lambda *a, **k: _Ctx())
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "BOT")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "BOT")
     from gateway.config import PlatformConfig
 
     res = run_async(_standalone_send(PlatformConfig(extra={}), "ROOM1", "😀" * 3000))
@@ -176,8 +178,8 @@ def test_loads_through_the_real_plugin_manager(tmp_path, monkeypatch, dirname):
     (home / "config.yaml").write_text("plugins:\n  enabled: [rocketchat-platform]\n")
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "BOT")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "BOT")
 
     from hermes_cli.plugins import PluginManager
     from tools.registry import registry

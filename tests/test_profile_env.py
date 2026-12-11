@@ -13,9 +13,10 @@ refused the duplicates:
 Contract under test, in precedence order:
 
   1. an installed profile secret scope is AUTHORITATIVE (no ambient fallthrough);
-  2. otherwise the active profile's ``HERMES_HOME/.env``;
-  3. otherwise the ambient process environment — the single-profile install
-     every existing deployment uses, which must not regress.
+  2. otherwise the active profile's own values (its ``.env``, and inside Hermes
+     its secret sources);
+  3. for ordinary settings only, the ambient process environment. A credential
+     (token, password, user id) is NEVER read from the environment.
 
 Plus the invariant that keeps ``env_scrub`` meaningful: resolution never writes
 to ``os.environ``.
@@ -103,23 +104,42 @@ def test_profile_dotenv_beats_ambient_env(monkeypatch, tmp_path):
     assert settings.auth_token() == TOKEN_AGENT4
 
 
-def test_ambient_env_still_answers_when_profile_env_is_silent(monkeypatch, tmp_path):
-    """BACKWARD COMPATIBILITY: the single-profile install must not regress.
+def test_ambient_credential_is_ignored_when_the_profile_has_none(monkeypatch, tmp_path, caplog):
+    """A token that is only in the process environment is not this profile's.
 
-    Existing deployments set the token process-wide (systemd EnvironmentFile,
-    ``op run``) and have no ``.env`` entry for it.
+    Since 3.0 a systemd ``Environment=`` line or an ``op run`` wrapper no longer
+    signs the bot in; the value belongs in the profile. One warning names the
+    variable, never its value.
     """
     use_profile(monkeypatch, tmp_path / "default", "SOMETHING_ELSE=1\n")
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
 
-    assert settings.auth_token() == TOKEN_AMBIENT
+    with caplog.at_level("WARNING"):
+        assert settings.auth_token() == ""
+        assert settings.auth_token() == ""
+    warnings = [r.getMessage() for r in caplog.records if "ROCKETCHAT_AUTH_TOKEN" in r.getMessage()]
+    assert len(warnings) == 1
+    assert TOKEN_AMBIENT not in warnings[0]
+    assert profile_env.ignored_env_credentials() == ["ROCKETCHAT_AUTH_TOKEN"]
 
 
-def test_ambient_env_answers_when_profile_has_no_dotenv(monkeypatch, tmp_path):
+@pytest.mark.parametrize("name", sorted(profile_env.CREDENTIALS))
+def test_no_credential_is_read_from_the_environment(monkeypatch, tmp_path, name):
     use_profile(monkeypatch, tmp_path / "no-dotenv")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
+    monkeypatch.setenv(name, "ambient-value")
 
-    assert settings.auth_token() == TOKEN_AMBIENT
+    assert profile_env.resolve(name) is None
+
+
+def test_ordinary_settings_still_fall_back_to_the_environment(monkeypatch, tmp_path):
+    """The URL and policy settings are not credentials: config.yaml values are
+    bridged into the environment for the agent tools, so that rung stays."""
+    use_profile(monkeypatch, tmp_path / "p", "")
+    monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
+    monkeypatch.setenv("ROCKETCHAT_AGENT_TOOLS", "read")
+
+    assert settings.base_url() == "https://chat.example.com"
+    assert profile_env.resolve("ROCKETCHAT_AGENT_TOOLS") == "read"
 
 
 def test_nothing_set_resolves_to_none(monkeypatch, tmp_path):
@@ -222,27 +242,78 @@ def test_scoped_miss_does_not_fall_through_to_ambient(monkeypatch, tmp_path, fak
     assert settings.auth_token() == ""
 
 
-def test_unscoped_multiplex_falls_back_to_ambient(monkeypatch, tmp_path, fake_scope):
-    """The DEFAULT profile constructs unscoped under multiplexing.
-
-    There ``get_secret`` raises and ``os.environ`` legitimately holds that
-    profile's own value, so the ambient rung must still answer.
-    """
-    use_profile(monkeypatch, tmp_path / "p", "")
+def test_unscoped_multiplex_gets_no_credential(monkeypatch, tmp_path, fake_scope):
+    """A context a multiplexed gateway bound to no profile borrows nothing:
+    not the environment, and not the process home's file either."""
+    use_profile(monkeypatch, tmp_path / "p", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n")
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
     fake_scope["multiplex"] = True
     fake_scope["scope"] = None
 
-    assert settings.auth_token() == TOKEN_AMBIENT
+    assert settings.auth_token() == ""
 
 
-def test_no_scope_machinery_degrades_to_dotenv_then_ambient(monkeypatch, tmp_path):
-    """Older runtimes / standalone use must keep working."""
-    use_profile(monkeypatch, tmp_path / "p", "ROCKETCHAT_URL=https://a\n")
+def test_unscoped_multiplex_reads_the_home_hermes_named(monkeypatch, tmp_path, fake_scope):
+    """With no scope bound but a home named for this context, that profile's own file answers."""
+    use_profile(monkeypatch, tmp_path / "launch", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n")
+    served = tmp_path / "agent-4"
+    served.mkdir()
+    (served / ".env").write_text(f"ROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n", encoding="utf-8")
+    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
+    constants = types.ModuleType("hermes_constants")
+    constants.get_hermes_home_override = lambda: str(served)
+    constants.get_hermes_home = lambda: served
+    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+    fake_scope["multiplex"] = True
+    fake_scope["scope"] = None
+
+    assert settings.auth_token() == TOKEN_AGENT4
+
+
+def test_launch_profile_body_reads_what_hermes_hands_it(monkeypatch, tmp_path, fake_scope):
+    """Hermes marks a launch-profile body and answers ``get_secret`` from the
+    launch profile's own mapping; the plugin takes that answer and nothing else."""
+    use_profile(monkeypatch, tmp_path / "p", "")
+    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
+    fake_scope["multiplex"] = True
+    fake_scope["scope"] = None
+    monkeypatch.setattr(
+        sys.modules["agent.secret_scope"], "get_secret",
+        lambda name, default=None: {"ROCKETCHAT_AUTH_TOKEN": TOKEN_DEFAULT}.get(name, default),
+    )
+
+    assert settings.auth_token() == TOKEN_DEFAULT
+
+
+def test_hermes_profile_scope_is_built_when_none_is_bound(monkeypatch, tmp_path, fake_scope):
+    """Inside Hermes with no scope bound (a CLI process), the profile's own
+    scope is built: it covers secret sources, not only the ``.env`` file."""
+    home = use_profile(monkeypatch, tmp_path / "p", "")
+    built = []
+
+    def build(path):
+        built.append(str(path))
+        return {"ROCKETCHAT_AUTH_TOKEN": TOKEN_AGENT4}
+
+    monkeypatch.setattr(sys.modules["agent.secret_scope"], "build_profile_secret_scope", build, raising=False)
+    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
+
+    assert settings.auth_token() == TOKEN_AGENT4
+    assert settings.auth_token() == TOKEN_AGENT4
+    assert built == [str(home)]  # cached, not rebuilt on every read
+
+
+def test_no_scope_machinery_reads_the_profile_file_only(monkeypatch, tmp_path):
+    """Outside Hermes (standalone, older runtimes) the profile's ``.env`` still
+    answers; an ambient credential still does not."""
+    use_profile(
+        monkeypatch, tmp_path / "p",
+        f"ROCKETCHAT_URL=https://a\nROCKETCHAT_AUTH_TOKEN={TOKEN_AGENT4}\n",
+    )
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
 
     assert settings.base_url() == "https://a"
-    assert settings.auth_token() == TOKEN_AMBIENT
+    assert settings.auth_token() == TOKEN_AGENT4
 
 
 # --------------------------------------------------------------------------- #
@@ -341,18 +412,16 @@ def test_env_enablement_seeds_the_active_profile_credential(monkeypatch, tmp_pat
     assert seed["home_channel"]["name"] == "room_agent4"
 
 
-def test_env_enablement_still_works_from_ambient_env_alone(monkeypatch, tmp_path):
-    """BACKWARD COMPATIBILITY for existing single-profile deployments."""
+def test_env_enablement_ignores_ambient_credentials(monkeypatch, tmp_path):
+    """No seed from the environment alone: the gateway would otherwise start a
+    bot with an identity that is not this profile's."""
     use_profile(monkeypatch, tmp_path / "p", "")
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
     monkeypatch.setenv("ROCKETCHAT_USER_ID", "uid_ambient")
 
-    seed = rc_plugin._env_enablement()
-
-    assert seed is not None
-    assert seed["token"] == TOKEN_AMBIENT
-    assert seed["user_id"] == "uid_ambient"
+    assert rc_plugin._env_enablement() is None
+    assert rc_plugin.check_requirements() is False
 
 
 def test_two_profiles_produce_two_distinct_seeds(monkeypatch, tmp_path):

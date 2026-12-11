@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from _profile import del_secret, set_secret
+
 from plugins.rocketchat import tools as T
 from plugins.rocketchat.tests.test_tools import BOT, FakeApi, World, call
 
@@ -135,8 +137,8 @@ def world(monkeypatch):
     monkeypatch.setattr(T, "_MEMBERSHIP_CACHE", {})
     monkeypatch.setattr(T, "_PERMISSIONS_CACHE", {})
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "pat_x")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", BOT)
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat_x")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", BOT)
     return w
 
 

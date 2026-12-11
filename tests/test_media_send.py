@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import pytest
 
+from _profile import del_secret, set_secret
+
 from gateway.config import PlatformConfig
 from plugins.rocketchat.adapter import MAX_MESSAGE_LENGTH, RocketChatAdapter
 from plugins.rocketchat.standalone import _standalone_send
@@ -186,8 +188,8 @@ def standalone_session(monkeypatch, fake_session_factory):
     import aiohttp
 
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", "tok")
-    monkeypatch.setenv("ROCKETCHAT_USER_ID", "uid")
+    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "tok")
+    set_secret(monkeypatch, "ROCKETCHAT_USER_ID", "uid")
     factory, calls = fake_session_factory
 
     def _install(routes):
