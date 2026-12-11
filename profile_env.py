@@ -9,21 +9,20 @@ can never be the source of a bot's identity.
 paired user id) come only from the profile itself, the same rule the other
 plugins of this set follow:
 
-1. **The secret scope Hermes bound for this turn or adapter**, when there is
-   one. It is the whole answer: a miss yields nothing.
-2. **With no scope bound, a scope built from the profile's own home**: its
-   ``.env``, its secret sources and administrator-managed values
-   (``build_profile_secret_scope``). On a multiplexed gateway the home is the
-   one Hermes named for this context; a context Hermes bound to no profile gets
-   nothing, except a launch-profile body Hermes itself marks, which reads the
-   launch profile's own mapping.
+1. **The secret scope Hermes bound for a routed profile** (a profile other than
+   the one the process was started as). It is built from that profile's files
+   and is the whole answer: a miss yields nothing.
+2. **Otherwise a scope built from the profile's own home**: its ``.env``, its
+   secret sources and administrator-managed values
+   (``build_profile_secret_scope``). This covers a terminal command, a
+   single-profile gateway, and the launch profile of a multiplexed gateway.
+   Hermes binds the launch profile a scope that also carries the launch
+   environment; that scope is deliberately not used for credentials. A context
+   a multiplexed gateway bound to no profile gets nothing.
 
-The process environment is never consulted for a credential. A token that sits
-only in a systemd ``Environment=`` line, an ``op run`` wrapper or a shell
-export is ignored, with one warning naming the variable. (Hermes itself puts
-the launch environment into the scope it binds for the *launch* profile of a
-multiplexed gateway; that is Hermes' ruling about whose environment it is, and
-rung 1 honours it.)
+The process environment is never consulted for a credential, for any profile.
+A token that sits only in a systemd ``Environment=`` line, an ``op run``
+wrapper or a shell export is ignored, with one warning naming the variable.
 
 **Ordinary settings** (URL, gating policy, paths, ...) keep one more rung: the
 process environment, after the profile. ``config.yaml`` values are bridged
@@ -227,28 +226,69 @@ def _bound_scope():
         return None
 
 
-def _launch_body(name: str) -> Optional[str]:
-    """Hermes' own answer for an unbound context on a multiplexed gateway.
+def _routed_scope():
+    """The bound scope when it belongs to a profile OTHER than the process's own, else None.
 
-    ``get_secret`` there reads the launch profile's mapping inside a body Hermes
-    marked as the launch profile's, and raises otherwise. It never reads
-    ``os.environ`` for a profile secret on that path.
+    Hermes builds a routed profile's scope from that profile's files alone. The
+    scope it binds for the process's own (launch) profile also carries the
+    launch environment, so for that profile the files are read directly instead.
+    A runtime that cannot say whose scope it is keeps the scope as the answer.
+    """
+    scope = _bound_scope()
+    if scope is None:
+        return None
+    try:
+        from agent.secret_scope import current_secret_scope_home
+        from hermes_constants import get_process_hermes_home
+
+        stamped = current_secret_scope_home()
+        if not stamped:
+            return None
+        if Path(stamped).resolve() == Path(get_process_hermes_home()).resolve():
+            return None
+    except Exception:
+        pass
+    return scope
+
+
+def _process_home() -> Optional[Path]:
+    try:
+        from hermes_constants import get_process_hermes_home
+
+        home = get_process_hermes_home()
+        if home:
+            return Path(home)
+    except Exception:
+        pass
+    return _hermes_home()
+
+
+def _launch_body_marked() -> bool:
+    """True inside a body Hermes marked as the launch profile's on a multiplexed gateway.
+
+    ``get_secret`` raises there for a context bound to no profile and answers
+    (from the launch profile's mapping) for a marked launch body. Only whether
+    it answers is used; the value, which may come from the launch environment,
+    is not.
     """
     try:
         from agent.secret_scope import get_secret
 
-        value = get_secret(name, None)
+        get_secret("ROCKETCHAT_AUTH_TOKEN", None)
+        return True
     except Exception:
-        return None
-    return None if value is None else str(value)
+        return False
 
 
 def _credential(name: str) -> Optional[str]:
-    scope = _bound_scope()
+    scope = _routed_scope()
     if scope is not None:
         value = scope.get(name)
     else:
         home = _credential_home()
+        if home is None and _bound_scope() is None and _launch_body_marked():
+            home = _process_home()
+        value = None
         if home is not None:
             value = _own_values(home).get(name)
             if not value and os.environ.get(name) and name not in _WARNED:
@@ -259,8 +299,6 @@ def _credential(name: str) -> Optional[str]:
                     "Move it into the profile's .env or a secret source.",
                     name, home,
                 )
-        else:
-            value = _launch_body(name)
     value = None if value is None else str(value).strip()
     return value or None
 

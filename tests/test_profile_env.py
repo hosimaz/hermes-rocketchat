@@ -270,19 +270,59 @@ def test_unscoped_multiplex_reads_the_home_hermes_named(monkeypatch, tmp_path, f
     assert settings.auth_token() == TOKEN_AGENT4
 
 
-def test_launch_profile_body_reads_what_hermes_hands_it(monkeypatch, tmp_path, fake_scope):
-    """Hermes marks a launch-profile body and answers ``get_secret`` from the
-    launch profile's own mapping; the plugin takes that answer and nothing else."""
-    use_profile(monkeypatch, tmp_path / "p", "")
+def _constants(monkeypatch, process_home, override=None):
+    constants = types.ModuleType("hermes_constants")
+    constants.get_process_hermes_home = lambda: process_home
+    constants.get_hermes_home = lambda: override or process_home
+    constants.get_hermes_home_override = lambda: str(override) if override else None
+    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+
+
+def test_launch_profile_body_reads_the_launch_profiles_files(monkeypatch, tmp_path, fake_scope):
+    """In a body Hermes marks as the launch profile's, the launch profile's own
+    file answers. What Hermes would hand back (it includes the launch
+    environment) is not used."""
+    home = use_profile(monkeypatch, tmp_path / "launch", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n")
+    _constants(monkeypatch, home)
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
     fake_scope["multiplex"] = True
     fake_scope["scope"] = None
     monkeypatch.setattr(
         sys.modules["agent.secret_scope"], "get_secret",
-        lambda name, default=None: {"ROCKETCHAT_AUTH_TOKEN": TOKEN_DEFAULT}.get(name, default),
+        lambda name, default=None: os.environ.get(name, default),  # a marked launch body
     )
 
     assert settings.auth_token() == TOKEN_DEFAULT
+
+
+def test_launch_profile_scope_env_values_are_not_used(monkeypatch, tmp_path, fake_scope):
+    """Hermes binds the launch profile a scope that carries the launch
+    environment. For a credential the profile's files are read instead."""
+    home = use_profile(monkeypatch, tmp_path / "launch", "")
+    _constants(monkeypatch, home, override=home)
+    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
+    fake_scope["multiplex"] = True
+    fake_scope["scope"] = {"ROCKETCHAT_AUTH_TOKEN": TOKEN_AMBIENT}  # as Hermes builds it
+    monkeypatch.setattr(sys.modules["agent.secret_scope"], "current_secret_scope_home", lambda: None, raising=False)
+
+    assert settings.auth_token() == ""
+
+    (home / ".env").write_text(f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n", encoding="utf-8")
+    profile_env.invalidate_cache()
+    assert settings.auth_token() == TOKEN_DEFAULT
+
+
+def test_routed_profile_scope_is_the_answer(monkeypatch, tmp_path, fake_scope):
+    """A scope stamped with another profile's home is that profile's own files, as Hermes built them."""
+    launch = use_profile(monkeypatch, tmp_path / "launch", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n")
+    served = tmp_path / "agent-4"
+    served.mkdir()
+    _constants(monkeypatch, launch, override=served)
+    fake_scope["multiplex"] = True
+    fake_scope["scope"] = {"ROCKETCHAT_AUTH_TOKEN": TOKEN_AGENT4}
+    monkeypatch.setattr(sys.modules["agent.secret_scope"], "current_secret_scope_home", lambda: str(served), raising=False)
+
+    assert settings.auth_token() == TOKEN_AGENT4
 
 
 def test_hermes_profile_scope_is_built_when_none_is_bound(monkeypatch, tmp_path, fake_scope):
