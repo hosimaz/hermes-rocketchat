@@ -753,7 +753,7 @@ def test_result_is_copied_into_the_log_thread(run_async, rc_config):
     sent = [p[1]["message"] for p in a._rest.posts if p[0] == "chat.sendMessage"]
     log = next(m for m in sent if m["rid"] == "HOME")
     assert log["tmid"] == "LOGROOT"
-    assert "@⁠agent-4 → @⁠agent-1" in log["msg"] and "ask @⁠grace" in log["msg"]
+    assert "@\u2060agent-4 → @\u2060agent-1" in log["msg"] and "ask @\u2060grace" in log["msg"]
     assert any(m["rid"] == "ROOM9" for m in sent)  # still relayed home
     assert a.handled_events == []  # never a turn
 

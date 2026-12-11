@@ -393,8 +393,8 @@ def test_delegation_is_copied_to_the_home_channel(run_async, world, rc_session, 
     assert log["rid"] == "TEAM" and "tmid" not in log
     assert task["rid"] == "DM_AGENT2"
     # Readable, but no live mention: the peer sits in that channel too.
-    assert "@⁠agent-1 → @⁠agent-2" in log["msg"]
-    assert "> then ping @⁠alice" in log["msg"]
+    assert "@\u2060agent-1 → @\u2060agent-2" in log["msg"]
+    assert "> then ping @\u2060alice" in log["msg"]
     assert "@agent-2" not in log["msg"] and "@alice" not in log["msg"]
     assert "in #general (https://chat.example.com/channel/general?msg=HERE)" in log["msg"]
     entry = T.LEDGER.lookup(out["delegation_id"], "DM_AGENT2")
@@ -454,4 +454,4 @@ def test_a_failing_log_never_blocks_the_delegation(run_async, world, rc_session,
 def test_defuse_mentions_keeps_emails_and_urls():
     from plugins.rocketchat.format import defuse_mentions
 
-    assert defuse_mentions("@all hi @here, mail a@b.com") == "@⁠all hi @⁠here, mail a@b.com"
+    assert defuse_mentions("@all hi @here, mail a@b.com") == "@\u2060all hi @\u2060here, mail a@b.com"

@@ -113,4 +113,4 @@ def defuse_mentions(text: str) -> str:
     adapter's own mention regex, so copying agent traffic into a channel never
     pings the people or agents it names — ``@all`` / ``@here`` included.
     """
-    return _MENTION_RE.sub("@⁠", text or "")
+    return _MENTION_RE.sub("@\u2060", text or "")
