@@ -1,5 +1,49 @@
 # Changelog — Rocket.Chat plugin
 
+## 3.0.0 — 2026-12-11
+
+### Changed
+- **The bot's credentials are read only from its own profile.** The token
+  (`ROCKETCHAT_AUTH_TOKEN`, alias `ROCKETCHAT_TOKEN`), `ROCKETCHAT_PASSWORD`
+  and `ROCKETCHAT_USER_ID` come from the profile's `.env`, its secret sources
+  and administrator-managed values, and never from the process environment.
+  This is the rule the other plugins of this set already follow. It holds in
+  every mode: a terminal command, a single-profile gateway, and each profile
+  of a multi-profile gateway including the one it was started as. Ordinary
+  settings (URL, gating, paths) still fall back to the process environment.
+- `is_connected` reads through the same resolver as the adapter, so setup
+  screens no longer say "connected" for credentials the adapter will not use.
+- The profile's `.env` is no longer parsed by the plugin inside Hermes; Hermes'
+  own profile secret scope is used, which also covers secret sources.
+
+### Added
+- **`hermes rocketchat`**: `status [--check]` (what is configured, without
+  printing a secret; `--check` signs in), `setup`, and
+  `allowlist list|add|remove|pending|show-audit|path`, all acting on the active
+  profile (`hermes -p <profile> rocketchat …`). The allow list commands reuse
+  `scripts/rc-allowlist.py`, which still ships.
+- **Plugin data folder.** With no `ROCKETCHAT_ALLOWLIST_FILE` set, the command
+  works on `<profile>/plugin-data/rocketchat/allowlist.json`, with the audit
+  log next to it.
+
+### Fixed
+- **`hermes plugins install` no longer refuses the plugin.** An invisible
+  character written literally in the source tripped Hermes' install scanner;
+  it is now written as an escape. Behaviour is unchanged.
+
+### Upgrade notes
+- **Before upgrading, put each bot's `ROCKETCHAT_AUTH_TOKEN` and
+  `ROCKETCHAT_USER_ID` in that profile's own `.env`.** A bot whose credentials
+  are only in the gateway's environment (a systemd `Environment=` or
+  `EnvironmentFile=` line, `op run`) will not sign in after the upgrade. The
+  log names each ignored variable once, and `hermes rocketchat status` lists
+  them.
+- Nothing is moved and no gate is switched on. An explicit
+  `ROCKETCHAT_ALLOWLIST_FILE` / `ROCKETCHAT_AUDIT_LOG` wins as before, a file
+  at the older default (`<profile>/rocketchat/allowlist.json`) keeps being
+  used, and the allow list is enforced only when `ROCKETCHAT_ALLOWLIST_FILE`
+  is set.
+
 ## 2.8.0 — 2026-12-06
 
 ### Changed

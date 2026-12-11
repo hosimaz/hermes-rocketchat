@@ -125,34 +125,36 @@ Good for an agent that works as a team member for the whole workspace.
 
 Best when the list changes often, or when you want a record of who asked for access.
 
-1. Put the `rc-allowlist` command on your PATH:
+1. Add yourself first. **This list locks everyone out who is not on it**, so you must be on it before you switch it on. It matches people by **user ID** (usernames can change):
 
    ```bash
-   ln -s ~/.hermes/plugins/rocketchat-platform/scripts/rc-allowlist.py ~/.local/bin/rc-allowlist
-   ```
-
-2. Add yourself first. **This list locks everyone out who is not on it**, so you must be on it before you switch it on. It matches people by **user ID** (usernames can change):
-
-   ```bash
-   rc-allowlist add alice --id ALICE_USER_ID --reason "owner"
+   hermes rocketchat allowlist add alice --id ALICE_USER_ID --reason "owner"
    ```
 
    To look up someone's user ID: `curl -s "https://chat.example.com/api/v1/users.info?username=alice" -H "X-Auth-Token: YOUR_TOKEN" -H "X-User-Id: YOUR_USER_ID"` and take the `"_id"`.
 
-3. Switch it on in `~/.hermes/.env`, then restart once:
+2. Ask where the list is kept (the agent's own data folder):
 
    ```bash
-   ROCKETCHAT_ALLOWLIST_FILE=~/.hermes/rocketchat/allowlist.json
+   hermes rocketchat allowlist path
+   ```
+
+3. Switch it on in `~/.hermes/.env` with the path that command printed, then restart once:
+
+   ```bash
+   ROCKETCHAT_ALLOWLIST_FILE=/home/you/.hermes/plugin-data/rocketchat/allowlist.json
    ROCKETCHAT_ALLOW_ALL_USERS=true   # the file now decides who gets in
    ```
+
+For a named agent, put `-p <profile>` after `hermes` in each command, and use that profile's `.env`.
 
 From then on, changes take effect on the next message, with no restart:
 
 ```bash
-rc-allowlist list               # who is allowed
-rc-allowlist add bob --id BOB_USER_ID --reason "design team"
-rc-allowlist remove bob --reason "left the team"
-rc-allowlist pending            # people who tried to talk to the agent but are not allowed (with their IDs)
+hermes rocketchat allowlist list               # who is allowed
+hermes rocketchat allowlist add bob --id BOB_USER_ID --reason "design team"
+hermes rocketchat allowlist remove bob --reason "left the team"
+hermes rocketchat allowlist pending            # people who tried to talk to the agent but are not allowed (with their IDs)
 ```
 
 Someone who is not on the list is dropped before the agent sees the message, so they cannot talk the agent into adding them. If you also want a ping when a stranger knocks, set `ROCKETCHAT_ACCESS_NOTIFY_TARGET` to a chat you watch on another platform, e.g. `telegram:123456`. [More about the managed list](#activating-per-user-access-control).
@@ -253,7 +255,7 @@ ROCKETCHAT_HOME_CHANNEL=6Fk2pX9aQmLrT3bZc
 **A help desk.** In `#help` it answers every question; elsewhere only when mentioned; access managed without restarts:
 
 ```bash
-ROCKETCHAT_ALLOWLIST_FILE=~/.hermes/rocketchat/allowlist.json
+ROCKETCHAT_ALLOWLIST_FILE=/home/you/.hermes/plugin-data/rocketchat/allowlist.json
 ROCKETCHAT_ALLOW_ALL_USERS=true
 ROCKETCHAT_FREE_RESPONSE_CHANNELS=HELP_ROOM_ID
 ROCKETCHAT_STRICT_MENTION=false
@@ -359,7 +361,11 @@ Run these as the user the Hermes gateway runs as.
        - rocketchat-platform
    ```
 
-3. **Set the connection variables** — at least `ROCKETCHAT_URL`, `ROCKETCHAT_AUTH_TOKEN` and `ROCKETCHAT_USER_ID` (see [Minting a bot PAT](#minting-a-bot-pat)) — in `~/.hermes/.env` or the gateway's environment, then restart the gateway. Or run `hermes setup` and pick Rocket.Chat.
+3. **Set the connection variables** — at least `ROCKETCHAT_URL`, `ROCKETCHAT_AUTH_TOKEN` and `ROCKETCHAT_USER_ID` (see [Minting a bot PAT](#minting-a-bot-pat)) — in the profile's own `.env` (`~/.hermes/.env` for the default profile), then restart the gateway. Or run `hermes rocketchat setup`, which asks for them and saves them there. The token and user id are read **only** from the profile: a value that is only in the gateway's process environment (a systemd `Environment=` or `EnvironmentFile=` line, `op run`, a shell export) is ignored. Check with:
+
+   ```bash
+   hermes rocketchat status --check
+   ```
 
 4. **Optional — the agent skills.** `skills/rocketchat` teaches the agent to use the tools briefly and correctly; `skills/rocketchat-access` is the owner-approval procedure for the managed allowlist. Copy the ones you want into the skills directory:
 
@@ -368,11 +374,7 @@ Run these as the user the Hermes gateway runs as.
    cp -r "$RC_PLUGIN/skills/rocketchat-access" ~/.hermes/skills/
    ```
 
-5. **Optional — the allowlist CLI.** If you use the [managed allowlist](#activating-per-user-access-control), put `rc-allowlist` on the PATH:
-
-   ```bash
-   ln -s "$RC_PLUGIN/scripts/rc-allowlist.py" ~/.local/bin/rc-allowlist
-   ```
+5. **The allowlist command** is built in: `hermes rocketchat allowlist …` (see the [managed allowlist](#activating-per-user-access-control)). The older standalone `scripts/rc-allowlist.py` still ships and takes the same arguments, but it only sees the process environment, so on a host with several profiles pass it `--file`.
 
 **Updating:** `hermes plugins update rocketchat-platform` (or `git -C "$RC_PLUGIN" pull` for a clone), then restart the gateway. Re-copy the skills if you installed them.
 
@@ -382,19 +384,19 @@ Check an installed copy with `hermes plugins doctor <dir>` and `hermes plugins v
 
 ## Configuration
 
-Every setting is an environment variable. Most are also a key under `platforms.rocketchat.extra` in `config.yaml` (lower-case, without the `ROCKETCHAT_` prefix), and **`extra` wins over the environment**; top-level `platforms.rocketchat.<key>` values are copied into the environment only when the variable is unset. **Environment-only:** secrets (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_PASSWORD`), the access-control settings (`ROCKETCHAT_ALLOWLIST_FILE`, `ROCKETCHAT_AUDIT_LOG`, `ROCKETCHAT_ACCESS_NOTIFY*`) and `ROCKETCHAT_SCRUB_SHELL_ENV` (applied before config loads). Tool settings set in `extra` are exported to the environment at startup, where the tools read them. Booleans: `1/true/yes/on`, `0/false/no/off`.
+Every setting is an environment variable. Most are also a key under `platforms.rocketchat.extra` in `config.yaml` (lower-case, without the `ROCKETCHAT_` prefix), and **`extra` wins over the environment**; top-level `platforms.rocketchat.<key>` values are copied into the environment only when the variable is unset. **Profile-only:** the credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`, `ROCKETCHAT_USER_ID`), read from the profile's `.env` or secret sources and never from the process environment. **Environment-only:** the access-control settings (`ROCKETCHAT_ALLOWLIST_FILE`, `ROCKETCHAT_AUDIT_LOG`, `ROCKETCHAT_ACCESS_NOTIFY*`) and `ROCKETCHAT_SCRUB_SHELL_ENV` (applied before config loads). Tool settings set in `extra` are exported to the environment at startup, where the tools read them. Booleans: `1/true/yes/on`, `0/false/no/off`.
 
 ### Which environment — one gateway, several agents
 
-"The environment" means **the active Hermes profile's** environment, not the raw process environment. A value is resolved in this order:
+Each agent is a Hermes profile with its own bot. Where a value may come from depends on what it is.
 
-1. **The active profile's secret scope**, when the runtime provides one. A multiplexed gateway serves each profile inside a scope that makes that profile's `.env` the credential source without touching `os.environ`. An installed scope is final — a profile with no value of its own gets nothing rather than borrowing another profile's.
-2. **The active profile's `HERMES_HOME/.env`** — `~/.hermes/.env` for the default profile, `~/.hermes/profiles/<name>/.env` for a named one.
-3. **The ambient process environment** — a systemd `EnvironmentFile`, `op run`, or a shell export.
+**Credentials** (`ROCKETCHAT_AUTH_TOKEN`, its alias `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`, `ROCKETCHAT_USER_ID`) come only from the profile itself: its `.env` (`~/.hermes/.env` for the default profile, `~/.hermes/profiles/<name>/.env` for a named one), its secret sources such as a vault, and administrator-managed values (a token under `platforms.rocketchat` in the profile's own `config.yaml` also counts). The process environment is never used, for any profile, in any mode. A profile with no credential of its own is not configured; it never borrows another profile's bot.
 
-**Single-profile installs are unaffected.** With the token only in the process environment, rungs 1 and 2 miss and rung 3 answers exactly as before.
+**Ordinary settings** (the URL, who the agent answers, paths, and so on) are read from the profile first and then from the process environment, so a setting shared by every agent can still be set once for the whole gateway.
 
-This matters when several agents share one host as Hermes profiles (`hermes profile create <name> --clone`) behind one multiplexed gateway. Because `os.environ` is process-wide, a gateway launched with `ROCKETCHAT_AUTH_TOKEN` set would otherwise hand *every* profile the same bot identity, and the gateway refuses the duplicates:
+> **Upgrading from 2.x:** until 3.0 a token that was only in the process environment (a systemd `Environment=` or `EnvironmentFile=` line, `op run`, a shell export) signed the bot in. It no longer does. Before upgrading, copy `ROCKETCHAT_AUTH_TOKEN` and `ROCKETCHAT_USER_ID` into that profile's `.env`. `hermes rocketchat status` names any credential it found in the environment and ignored, and the gateway log carries one warning per name.
+
+One gateway refuses to start two profiles with the same bot:
 
 ```
 Profile 'default' and 'agent-2' both configure rocketchat with the same credential
@@ -408,8 +410,6 @@ Give each profile its own `ROCKETCHAT_AUTH_TOKEN` / `ROCKETCHAT_USER_ID` in **it
 ~/.hermes/profiles/agent-2/.env   # agent-2's bot
 ~/.hermes/profiles/agent-3/.env   # agent-3's bot
 ```
-
-A value in a profile's `.env` wins over the same name in the process environment, so an existing process-wide token keeps serving the default profile while each named profile uses its own.
 
 > Resolution only ever **reads**. A profile's credential is never written into `os.environ`, so it is never inherited by another profile's readers or by spawned children (see `env_scrub.py`). For the same reason the config.yaml→environment exports are skipped while serving a secondary profile: those profiles read their own `.env` instead.
 
@@ -676,16 +676,17 @@ The managed allowlist is the "deliberate, guardrailed" mechanism the previous se
 The gate is **fail-closed**, so you must seed the file before enabling it — at minimum the owner, or you will lock everyone out of Rocket.Chat.
 
 ```bash
-# 1. seed the file (at least the owner). The CLI defaults to the Hermes-idiomatic
-#    plugin-state path $HERMES_HOME/rocketchat/allowlist.json (i.e. ~/.hermes/rocketchat/),
-#    matching how other platform plugins (discord, google_chat) store state.
+# 1. seed the file (at least the owner). With no ROCKETCHAT_ALLOWLIST_FILE set, the
+#    command works on the profile's plugin data folder,
+#    <profile>/plugin-data/rocketchat/allowlist.json (`hermes rocketchat allowlist path`
+#    prints it). A file already at the older default, <profile>/rocketchat/allowlist.json,
+#    keeps being used; nothing is moved for you.
 #    --id (the RC user _id / uuid) is REQUIRED — it is the match key; the username
 #    is only a readable label.
-rc-allowlist add <owner-username> --id <owner-user-id> --reason "owner"
+hermes rocketchat allowlist add <owner-username> --id <owner-user-id> --reason "owner"
 
-# 2. point the gateway at that same file, in the EnvironmentFile where it reads its
-#    env (~/.hermes/.env or its EnvironmentFile):
-#      ROCKETCHAT_ALLOWLIST_FILE=$HERMES_HOME/rocketchat/allowlist.json
+# 2. point the gateway at that same file, in the profile's .env:
+#      ROCKETCHAT_ALLOWLIST_FILE=<the path from `hermes rocketchat allowlist path`>
 #      # audit log defaults next to it (allowlist-audit.log); override w/ ROCKETCHAT_AUDIT_LOG
 #    KEEP ROCKETCHAT_ALLOW_ALL_USERS=true: the plugin gate runs FIRST (it drops
 #    non-allowlisted senders before the gateway's own auth), so the gateway must
@@ -701,30 +702,30 @@ After this one restart, the env var stays put and **every subsequent change is j
 
 ### Day-to-day
 
-Manage the list with `rc-allowlist`:
+Manage the list with `hermes rocketchat allowlist` (add `-p <profile>` after `hermes` for a named agent):
 
 ```bash
-rc-allowlist list                 # who is currently allowed
-rc-allowlist add carol --id aBc123 --reason "design team"
-rc-allowlist remove carol --reason "left team"
-rc-allowlist pending              # senders who were blocked — the proposal queue
-rc-allowlist show-audit           # full add/remove/blocked history
+hermes rocketchat allowlist list                 # who is currently allowed
+hermes rocketchat allowlist add carol --id aBc123 --reason "design team"
+hermes rocketchat allowlist remove carol --reason "left team"
+hermes rocketchat allowlist pending              # senders who were blocked — the proposal queue
+hermes rocketchat allowlist show-audit           # full add/remove/blocked history
 ```
 
 A blocked user shows up under `pending` (sourced from the audit log) so you can see who has been knocking:
 
 ```bash
-$ rc-allowlist pending
+$ hermes rocketchat allowlist pending
 @dave   (id: Xy9...)   2 attempts, last 2026-06-30T16:12:04Z   "can you check the deploy?"
 ```
 
-Add them only after deciding to: `rc-allowlist add dave --id Xy9... --reason "approved by owner"` takes effect on their next message.
+Add them only after deciding to: `hermes rocketchat allowlist add dave --id Xy9... --reason "approved by owner"` takes effect on their next message.
 
 ### Proactive owner notification
 
-When a non-allowlisted sender messages the bot, the plugin **programmatically pings the owner's control channel** — no LLM in the loop. The channel is **platform-agnostic**: the plugin makes no assumption about which platform the owner uses (Telegram, Slack, Discord, Signal, …). The ping carries the sender's **uuid** (the match key, so approval is never name-ambiguous) plus a ready-to-run `rc-allowlist add … --id <uuid>`. It is deduped per-uuid (default 6 h cooldown) so a persistent knocker can't flood you, and is fully fire-and-forget — a notification failure never affects message handling. Delivery routes through the gateway's **generic adapter registry** for the configured platform (live in-process adapter, falling back to that platform's registered standalone sender).
+When a non-allowlisted sender messages the bot, the plugin **programmatically pings the owner's control channel** — no LLM in the loop. The channel is **platform-agnostic**: the plugin makes no assumption about which platform the owner uses (Telegram, Slack, Discord, Signal, …). The ping carries the sender's **uuid** (the match key, so approval is never name-ambiguous) plus a ready-to-run `hermes rocketchat allowlist add … --id <uuid>`. It is deduped per-uuid (default 6 h cooldown) so a persistent knocker can't flood you, and is fully fire-and-forget — a notification failure never affects message handling. Delivery routes through the gateway's **generic adapter registry** for the configured platform (live in-process adapter, falling back to that platform's registered standalone sender).
 
-- `ROCKETCHAT_ACCESS_NOTIFY` (default `true`) — turn off to rely on `rc-allowlist pending` alone.
+- `ROCKETCHAT_ACCESS_NOTIFY` (default `true`) — turn off to rely on `hermes rocketchat allowlist pending` alone.
 - `ROCKETCHAT_ACCESS_NOTIFY_TARGET` — the owner's channel as `<platform>:<chat_id>`, e.g. `telegram:123456`, `slack:U0123`, `discord:456`. **Unset → notifications off** (audit log only); no platform is assumed.
 - `ROCKETCHAT_ACCESS_NOTIFY_COOLDOWN` — seconds between re-pings for the same sender (default `21600`).
 
@@ -734,7 +735,7 @@ If the allowlist file is **missing, unreadable, empty, or corrupt**, the gate de
 
 ### Governance
 
-The gate is the hard half of an owner-approved model. The agent **only mutates the list on explicit owner approval** — never autonomously (see the `rocketchat-access` skill). Concretely: unauthorized senders are blocked **before the model**, so the agent cannot be talked into adding someone by the very person trying to get in; and every blocked attempt is appended to the audit log, which doubles as the **proposal queue** the owner reviews (`rc-allowlist pending`).
+The gate is the hard half of an owner-approved model. The agent **only mutates the list on explicit owner approval** — never autonomously (see the `rocketchat-access` skill). Concretely: unauthorized senders are blocked **before the model**, so the agent cannot be talked into adding someone by the very person trying to get in; and every blocked attempt is appended to the audit log, which doubles as the **proposal queue** the owner reviews (`hermes rocketchat allowlist pending`).
 
 ### On-disk format (reference)
 
@@ -783,6 +784,7 @@ Module map:
 | `delegation.py` | delegation envelopes, bot-sender detection |
 | `standalone.py` | out-of-process sender for cron / `send_message` |
 | `allowlist.py`, `scripts/rc-allowlist.py` | managed allowlist + CLI |
+| `cli.py`, `paths.py` | `hermes rocketchat …` and where the profile's files live |
 | `settings.py` | configuration readers |
 | `profile_env.py` | per-profile credential resolution for multi-profile gateways |
 | `format.py` | outbound formatting, UTF-16 length, message ids |

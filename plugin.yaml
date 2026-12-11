@@ -1,7 +1,7 @@
 name: rocketchat-platform        # plugin id; the platform registers as "rocketchat"
 label: Rocket.Chat
 kind: platform                   # REQUIRED — gateway adapter
-version: 2.8.0
+version: 3.0.0
 requires_hermes: ">=0.22.5"       # ctx.register_redaction_patterns
 description: >
   Rocket.Chat gateway adapter for Hermes Agent (DDP realtime + REST), with
