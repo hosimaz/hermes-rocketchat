@@ -236,6 +236,26 @@ def _register_tools(ctx) -> None:
             logger.warning("rocketchat: could not register tool %s", name, exc_info=True)
 
 
+def _register_cli(ctx) -> None:
+    """``hermes rocketchat …``. Optional: a Hermes without CLI commands still gets the platform."""
+    register_cli_command = getattr(ctx, "register_cli_command", None)
+    if not callable(register_cli_command):
+        return
+    try:
+        from . import cli
+
+        register_cli_command(
+            name="rocketchat",
+            help="This profile's Rocket.Chat bot: status, setup and the allow list",
+            setup_fn=cli.build_parser,
+            handler_fn=cli.handle,
+            description="Each Hermes profile has its own Rocket.Chat bot. Use `hermes -p <profile> "
+                        "rocketchat …` for a named profile.",
+        )
+    except Exception:
+        logger.debug("rocketchat: CLI command not registered", exc_info=True)
+
+
 def register(ctx) -> None:
     """Plugin entry point — called eagerly at discovery by ``_load_plugin``.
 
@@ -249,6 +269,7 @@ def register(ctx) -> None:
         redaction.register(ctx)
     except Exception:  # pragma: no cover - masking must never block plugin load
         logger.debug("rocketchat: redaction patterns not registered", exc_info=True)
+    _register_cli(ctx)
     ctx.register_platform(
         name="rocketchat",
         label="Rocket.Chat",
