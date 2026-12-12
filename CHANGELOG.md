@@ -1,5 +1,12 @@
 # Changelog — Rocket.Chat plugin
 
+## 3.0.1 — 2026-12-12
+
+### Changed
+- Licensing only, no code change: `THIRD_PARTY_NOTICES` carries the MIT license
+  texts of HalfbitStudio/hermes-plugin-rocketchat and NousResearch/hermes-agent,
+  `NOTICE` points to it, and `plugin.yaml` declares `license: GPL-3.0-only`.
+
 ## 3.0.0 — 2026-12-11
 
 ### Changed

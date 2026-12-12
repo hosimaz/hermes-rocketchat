@@ -13,6 +13,8 @@ file (or its text) with it, including the original author's name and the
 original source link above, so that the original author and source stay
 credited. Modified versions must say that they were changed.
 
-This product includes ideas and a wire format from
-HalfbitStudio/hermes-plugin-rocketchat (MIT License),
-https://github.com/HalfbitStudio/hermes-plugin-rocketchat
+This product includes ideas, a wire format and a few short portions of code
+from HalfbitStudio/hermes-plugin-rocketchat (MIT License),
+https://github.com/HalfbitStudio/hermes-plugin-rocketchat, and implements the
+platform adapter interface of NousResearch/hermes-agent (MIT License).
+Their copyright notices and license texts are in THIRD_PARTY_NOTICES.

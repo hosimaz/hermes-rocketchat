@@ -798,6 +798,6 @@ Several v2 fixes follow the audit of [HalfbitStudio/hermes-plugin-rocketchat](ht
 
 Licensed under the [GNU General Public License v3.0 only](LICENSE). Copyright 2026 Hossein Mazrooei.
 
-You may use, change and share this plugin, including commercially. If you share it or a version built from it, keep the [NOTICE](NOTICE) file with it: it credits the original author and links back to this repository.
+You may use, change and share this plugin, including commercially. If you share it or a version built from it, keep the [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) files with it: it credits the original author and links back to this repository.
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
