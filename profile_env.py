@@ -17,7 +17,8 @@ paired user id) come only from the profile itself:
    single-profile gateway, and the launch profile of a multiplexed gateway.
    Hermes binds the launch profile a scope that also carries the launch
    environment; that scope is deliberately not used for credentials. A context
-   a multiplexed gateway bound to no profile gets nothing.
+   a multiplexed gateway bound to no profile is the launch profile's own (its
+   chat adapter is built and reconnects there) and reads that profile's files.
 
 The process environment is never consulted for a credential, for any profile.
 A token that sits only in a systemd ``Environment=`` line, an ``op run``
@@ -262,30 +263,16 @@ def _process_home() -> Optional[Path]:
     return _hermes_home()
 
 
-def _launch_body_marked() -> bool:
-    """True inside a body Hermes marked as the launch profile's on a multiplexed gateway.
-
-    ``get_secret`` raises there for a context bound to no profile and answers
-    (from the launch profile's mapping) for a marked launch body. Only whether
-    it answers is used; the value, which may come from the launch environment,
-    is not.
-    """
-    try:
-        from agent.secret_scope import get_secret
-
-        get_secret("ROCKETCHAT_AUTH_TOKEN", None)
-        return True
-    except Exception:
-        return False
-
-
 def _credential(name: str) -> Optional[str]:
     scope = _routed_scope()
     if scope is not None:
         value = scope.get(name)
     else:
         home = _credential_home()
-        if home is None and _bound_scope() is None and _launch_body_marked():
+        if home is None and _bound_scope() is None:
+            # A multiplexed gateway builds, connects and reconnects the launch profile's own
+            # adapter outside any profile context (Hermes' platform adapters read the process
+            # environment there). That context is the launch profile's: read ITS files.
             home = _process_home()
         value = None
         if home is not None:

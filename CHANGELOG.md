@@ -1,5 +1,14 @@
 # Changelog — Rocket.Chat plugin
 
+## 3.0.2 — 2026-12-12
+
+### Fixed
+- **The launch profile's bot did not start on a gateway serving several
+  profiles.** Hermes builds that profile's adapter outside any profile context,
+  which 3.0.0 treated as "no profile" and gave no credentials. That context is
+  now the launch profile's own and reads its files (still never the process
+  environment). Found on the first production start.
+
 ## 3.0.1 — 2026-12-12
 
 ### Changed

@@ -242,14 +242,18 @@ def test_scoped_miss_does_not_fall_through_to_ambient(monkeypatch, tmp_path, fak
     assert settings.auth_token() == ""
 
 
-def test_unscoped_multiplex_gets_no_credential(monkeypatch, tmp_path, fake_scope):
-    """A context a multiplexed gateway bound to no profile borrows nothing:
-    not the environment, and not the process home's file either."""
+def test_unbound_multiplex_context_is_the_launch_profile(monkeypatch, tmp_path, fake_scope):
+    """A multiplexed gateway builds and reconnects the launch profile's own adapter
+    outside any profile context. That context reads the launch profile's files,
+    and still never the environment."""
     use_profile(monkeypatch, tmp_path / "p", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n")
     monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
     fake_scope["multiplex"] = True
     fake_scope["scope"] = None
 
+    assert settings.auth_token() == TOKEN_DEFAULT
+
+    use_profile(monkeypatch, tmp_path / "empty", "")
     assert settings.auth_token() == ""
 
 
@@ -276,23 +280,6 @@ def _constants(monkeypatch, process_home, override=None):
     constants.get_hermes_home = lambda: override or process_home
     constants.get_hermes_home_override = lambda: str(override) if override else None
     monkeypatch.setitem(sys.modules, "hermes_constants", constants)
-
-
-def test_launch_profile_body_reads_the_launch_profiles_files(monkeypatch, tmp_path, fake_scope):
-    """In a body Hermes marks as the launch profile's, the launch profile's own
-    file answers. What Hermes would hand back (it includes the launch
-    environment) is not used."""
-    home = use_profile(monkeypatch, tmp_path / "launch", f"ROCKETCHAT_AUTH_TOKEN={TOKEN_DEFAULT}\n")
-    _constants(monkeypatch, home)
-    monkeypatch.setenv("ROCKETCHAT_AUTH_TOKEN", TOKEN_AMBIENT)
-    fake_scope["multiplex"] = True
-    fake_scope["scope"] = None
-    monkeypatch.setattr(
-        sys.modules["agent.secret_scope"], "get_secret",
-        lambda name, default=None: os.environ.get(name, default),  # a marked launch body
-    )
-
-    assert settings.auth_token() == TOKEN_DEFAULT
 
 
 def test_launch_profile_scope_env_values_are_not_used(monkeypatch, tmp_path, fake_scope):
