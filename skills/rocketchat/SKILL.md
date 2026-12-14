@@ -15,6 +15,8 @@ metadata:
 
 **Attach files to your reply** by putting `MEDIA:/absolute/path/to/file` on its own line — images, PDFs, audio and video upload into the same thread, your text becomes the caption.
 
+**Start a thread short.** A message that opens a new thread in a channel says, in one or two short lines, what the thread is about; everything else goes in as replies under it. This keeps channels tidy. `rocketchat_post` and `rocketchat_send_file` refuse a thread-opening message over 500 characters (replies and DMs are not limited): post the short line, then the details with `thread_id` set to the returned `message_id`.
+
 **Who and where:** if your instructions point you to a team roster (people, roles, dedicated channels), check it when posting proactively — status updates, approval requests — for the right channel and person.
 
 ## The tools (everything beyond this conversation)

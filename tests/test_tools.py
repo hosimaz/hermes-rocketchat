@@ -314,6 +314,21 @@ def test_post_refuses_to_answer_the_current_conversation(run_async, world, rc_se
     assert call(run_async, T._post, text="announcement", room_id="ROOM1")["posted"] is True
 
 
+def test_a_new_thread_must_start_short(run_async, world, rc_session, tmp_path):
+    rc_session()
+    long = "x" * 501
+    assert "must be short" in call(run_async, T._post, text=long, channel="ops")["error"]
+    assert world.posted == []
+    assert call(run_async, T._post, text="y" * 500, channel="ops")["posted"] is True
+    # Replies in a thread and DMs are not limited.
+    assert call(run_async, T._post, text=long, channel="ops", thread_id="ROOTOPS")["posted"] is True
+    assert call(run_async, T._post, text=long, username="bob")["posted"] is True
+    f = tmp_path / "r.pdf"
+    f.write_bytes(b"%PDF")
+    assert "must be short" in call(run_async, T._send_file, path=str(f), channel="ops", caption=long)["error"]
+    assert call(run_async, T._send_file, path=str(f), channel="ops", caption=long, thread_id="ROOTOPS")["sent"] is True
+
+
 def test_post_to_a_private_group_you_are_not_in_is_refused(run_async, world, rc_session):
     rc_session()
     assert "error" in call(run_async, T._post, text="x", channel="leads")

@@ -1,5 +1,15 @@
 # Changelog — Rocket.Chat plugin
 
+## 3.1.0 — 2026-12-14
+
+### Added
+- **A new thread starts short.** `rocketchat_post` and `rocketchat_send_file`
+  refuse a message that opens a new thread in a channel or group when it is over
+  500 characters, and tell the agent to post one or two lines saying what the
+  thread is about, then the details as replies. Replies in a thread and DMs are
+  not limited. The platform hint, the tool description and the `rocketchat`
+  skill state the same rule.
+
 ## 3.0.2 — 2026-12-12
 
 ### Fixed

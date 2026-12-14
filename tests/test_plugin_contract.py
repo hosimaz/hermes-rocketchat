@@ -54,7 +54,7 @@ def test_register_survives_a_core_without_tool_support():
 
 
 def test_platform_hint_teaches_the_new_surface():
-    for phrase in ("rocketchat_* tools", "rocketchat_delegate", "!approve", "MEDIA:/", "never post it"):
+    for phrase in ("rocketchat_* tools", "rocketchat_delegate", "!approve", "MEDIA:/", "never post it", "starts a new thread is short"):
         assert phrase in PLATFORM_HINT
 
 

@@ -793,6 +793,22 @@ def _no_envelope(text: Optional[str]) -> None:
         raise ToolError("messages cannot start with a delegation envelope; use rocketchat_delegate")
 
 
+MAX_THREAD_START = 500  # characters: a new thread opens with one or two short lines
+
+
+def _short_thread_start(room: Dict[str, Any], tmid: Optional[str], text: Optional[str]) -> None:
+    """A message that opens a new thread in a channel or group says only what the thread is
+    about; the details go in as replies. Replies and DMs are not limited."""
+    if tmid or not text or room.get("t") == "d":
+        return
+    if len(text.strip()) > MAX_THREAD_START:
+        raise ToolError(
+            f"a message that starts a new thread must be short (at most {MAX_THREAD_START} "
+            "characters, ideally one or two lines saying what the thread is about). Post a short "
+            "first message, then post the details as replies with thread_id set to its message_id"
+        )
+
+
 async def _post_message(api: _Api, room_id: str, text: str, tmid: Optional[str]) -> Dict[str, Any]:
     if utf16_len(text) > MAX_MESSAGE_LENGTH:
         raise ToolError(f"message too long (max {MAX_MESSAGE_LENGTH} characters)")
@@ -817,6 +833,7 @@ async def _post(args: Dict[str, Any], req: Requester, api: _Api) -> str:
             "that is the conversation you are answering: your reply is delivered there "
             "automatically — just write it instead of posting it"
         )
+    _short_thread_start(room, tmid, text)
     sent = await _post_message(api, room_id, format_message(text), tmid)
     return json.dumps({"posted": True, "room_id": room_id, "thread_id": tmid, **sent}, ensure_ascii=False)
 
@@ -858,6 +875,7 @@ async def _send_file(args: Dict[str, Any], req: Requester, api: _Api) -> str:
     tmid = await _thread_root_in(api, room_id, thread_id) if thread_id else None
     caption = _arg_str(args, "caption", maximum=MAX_MESSAGE_LENGTH) or None
     _no_envelope(caption)
+    _short_thread_start(room, tmid, caption)
     name = _arg_str(args, "file_name", maximum=200) or os.path.basename(path)
     ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
     data = await asyncio.to_thread(lambda: open(path, "rb").read())
@@ -1505,7 +1523,9 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Callable[..., Awaitable[str]], str]]
             "rocketchat_post",
             "Post a message to ANOTHER Rocket.Chat room or thread — a status update, an approval "
             "request, an announcement. Never use it to answer the conversation you are in: your reply "
-            "is delivered there automatically.",
+            "is delivered there automatically. A message that starts a new thread must be short "
+            "(at most 500 characters: one or two lines saying what the thread is about); post the "
+            "details as replies in that thread.",
             {
                 "text": {"type": "string", "description": "Markdown message text."},
                 "room_id": _ROOM_ID,

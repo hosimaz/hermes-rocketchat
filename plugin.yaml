@@ -1,7 +1,7 @@
 name: rocketchat-platform        # plugin id; the platform registers as "rocketchat"
 label: Rocket.Chat
 kind: platform                   # REQUIRED — gateway adapter
-version: 3.0.2
+version: 3.1.0
 license: GPL-3.0-only
 requires_hermes: ">=0.22.5"       # ctx.register_redaction_patterns
 description: >
