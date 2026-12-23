@@ -20,17 +20,12 @@ Modules:
   * ``settings``   — configuration readers
   * ``format``     — outbound formatting and message-size units
 
-``env_scrub`` is imported for an import-time side effect, wrapped so a failure
-can never block plugin load: it keeps the bot's credentials out of the
-processes the agent spawns. ``redaction`` registers the token-masking patterns
-from ``register()`` through Hermes' public hook.
+The bot's credentials stay out of the processes the agent spawns because
+``plugin.yaml`` declares them ``password: true``: Hermes strips a platform
+plugin's declared secrets from every child it starts. ``redaction`` registers
+the token-masking patterns from ``register()`` through Hermes' public hook.
 """
 from __future__ import annotations
-
-try:  # pragma: no cover - defensive import guard
-    from . import env_scrub as _env_scrub  # noqa: F401
-except Exception:  # pragma: no cover
-    pass
 
 from .adapter import RocketChatAdapter  # noqa: E402
 from .plugin import (  # noqa: E402

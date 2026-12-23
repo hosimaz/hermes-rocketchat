@@ -48,7 +48,6 @@ except Exception:  # pragma: no cover - defensive
     def resolve_channel_skills(config_extra, channel_id, parent_id=None):  # type: ignore
         return None
 
-from . import env_scrub
 from .commands import normalize_bang_command, strip_leading_mention
 from .delegation import LEDGER, RESULT, TASK, Delegation, build_envelope, is_bot_sender, parse_envelope
 from .format import MAX_MESSAGE_LENGTH, format_message as _format_message
@@ -520,9 +519,6 @@ class RocketChatAdapter(BasePlatformAdapter):
         ):
             return False
         self._lock_acquired = True
-
-        # Keep the bot token out of the agent's shell (idempotent; see env_scrub).
-        env_scrub.install()
 
         # 3. Build + open the REST client.
         self._rest = RocketChatREST(

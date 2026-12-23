@@ -1,9 +1,9 @@
-name: rocketchat-platform        # plugin id; the platform registers as "rocketchat"
+name: rocketchat-desk            # plugin id; the platform registers as "rocketchat"
 label: Rocket.Chat
 kind: platform                   # REQUIRED — gateway adapter
-version: 3.1.0
+version: 3.2.0
 license: GPL-3.0-only
-requires_hermes: ">=0.22.5"       # ctx.register_redaction_patterns
+requires_hermes: ">=0.22.5"       # ctx.register_redaction_patterns; strips password: true variables below from spawned processes
 description: >
   Rocket.Chat gateway adapter for Hermes Agent (DDP realtime + REST), with
   requester-scoped agent tools, loop-safe agent delegation and a managed
@@ -133,10 +133,6 @@ optional_env:                    # UI-only; the README table is the full referen
   - name: ROCKETCHAT_TOOLS_TRUSTED_PLATFORMS
     description: "Other surfaces allowed to use the tools as the operator, e.g. telegram,cron (default none)."
     prompt: "Trusted platforms for tools"
-    password: false
-  - name: ROCKETCHAT_SCRUB_SHELL_ENV
-    description: "Keep the bot token out of processes the agent spawns (default true)."
-    prompt: "Scrub token from the agent's shell? (true/false)"
     password: false
   - name: ROCKETCHAT_ALLOW_PRIVATE_FILE_REDIRECTS
     description: "Follow file redirects to private hosts, for LAN object storage (default false)."

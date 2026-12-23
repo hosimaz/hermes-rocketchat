@@ -791,7 +791,7 @@ class MockPluginContext:
         from agent.redact import register_redaction_patterns
 
         self.redaction_patterns = list(patterns)
-        return register_redaction_patterns(patterns, source="plugin:rocketchat-platform")
+        return register_redaction_patterns(patterns, source="plugin:rocketchat-desk")
 
     def register_platform(self, **kwargs) -> None:
         self.register_calls.append(kwargs)

@@ -31,7 +31,7 @@ setting shared by a single-profile process is harmless.
 
 Resolution only ever READS. A profile's token is never written into
 ``os.environ``, so it is never inherited by another profile's subprocesses and
-the ``env_scrub`` spawn-time stripping is not weakened.
+Hermes' spawn-time stripping of the declared secrets is not weakened.
 """
 from __future__ import annotations
 

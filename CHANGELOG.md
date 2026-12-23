@@ -1,5 +1,22 @@
 # Changelog — Rocket.Chat plugin
 
+## 3.2.0 — 2026-12-15
+
+### Changed
+- **Renamed to `rocketchat-desk`** (was `rocketchat-platform`, the name of
+  HalfbitStudio/hermes-plugin-rocketchat in the Hermes plugin catalog). Install
+  with `hermes plugins install rocketchat-desk`; it lands in
+  `~/.hermes/plugins/rocketchat-desk`. An existing install: replace
+  `rocketchat-platform` with `rocketchat-desk` under `plugins.enabled` in
+  `config.yaml`. The platform still registers as `rocketchat`, so
+  `platforms.rocketchat` settings are unchanged.
+- **Hermes keeps the bot's credentials out of the agent's shell.** `plugin.yaml`
+  declares `ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN` and `ROCKETCHAT_PASSWORD`
+  as secrets, and Hermes (0.22.5 and later) strips a platform plugin's declared
+  secrets from every process the agent spawns. `env_scrub.py`, which added them
+  to Hermes' internal strip sets, is removed, and with it
+  `ROCKETCHAT_SCRUB_SHELL_ENV`: the stripping can no longer be turned off.
+
 ## 3.1.0 — 2026-12-14
 
 ### Added

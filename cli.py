@@ -21,7 +21,7 @@ from typing import List, Optional
 
 from . import paths
 from .profile_env import _hermes_home, ignored_env_credentials, resolve
-from .settings import auth_token, base_url, bot_user_id, get_bool, get_str, verify_tls
+from .settings import auth_token, base_url, bot_user_id, get_str, verify_tls
 
 _SCRIPT = Path(__file__).resolve().parent / "scripts" / "rc-allowlist.py"
 
@@ -85,7 +85,6 @@ def _status(check: bool) -> int:
     else:
         print(f"  allow list:  off (ROCKETCHAT_ALLOWLIST_FILE is not set); the file would be {allow_path}")
     print(f"  data folder: {paths.data_dir()}")
-    print(f"  shell scrub: {'on' if get_bool(None, None, 'ROCKETCHAT_SCRUB_SHELL_ENV', True) else 'off'}")
     ignored = ignored_env_credentials()
     if ignored:
         print("  ignored:     " + ", ".join(ignored) + " set in the process environment but not in this "

@@ -18,7 +18,7 @@ Contract under test, in precedence order:
   3. for ordinary settings only, the ambient process environment. A credential
      (token, password, user id) is NEVER read from the environment.
 
-Plus the invariant that keeps ``env_scrub`` meaningful: resolution never writes
+Plus the invariant that keeps Hermes' secret stripping meaningful: resolution never writes
 to ``os.environ``.
 """
 from __future__ import annotations
@@ -344,12 +344,12 @@ def test_no_scope_machinery_reads_the_profile_file_only(monkeypatch, tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# subprocess safety — env_scrub must not be defeated
+# subprocess safety — Hermes' secret stripping must not be defeated
 # --------------------------------------------------------------------------- #
 def test_resolution_never_writes_os_environ(monkeypatch, tmp_path):
     """A profile's token must never be promoted into ``os.environ``.
 
-    ``env_scrub`` strips ROCKETCHAT_AUTH_TOKEN from spawned children, but a
+    Hermes strips ROCKETCHAT_AUTH_TOKEN from spawned children, but a
     token written into the process env would also be inherited by every OTHER
     profile's in-process readers. Resolution therefore only ever reads.
     """
@@ -368,21 +368,6 @@ def test_resolution_never_writes_os_environ(monkeypatch, tmp_path):
     assert dict(os.environ) == before
     assert TOKEN_AGENT4 not in os.environ.values()
     assert "hunter2" not in os.environ.values()
-
-
-def test_env_scrub_still_covers_the_secret_names(monkeypatch, tmp_path):
-    """The scrub set is name-based, so per-profile resolution does not shrink it."""
-    from plugins.rocketchat import env_scrub
-
-    assert "ROCKETCHAT_AUTH_TOKEN" in env_scrub.SECRET_ENV_KEYS
-    assert "ROCKETCHAT_TOKEN" in env_scrub.SECRET_ENV_KEYS
-    assert "ROCKETCHAT_PASSWORD" in env_scrub.SECRET_ENV_KEYS
-
-
-def test_env_scrub_optout_is_per_profile(monkeypatch, tmp_path):
-    use_profile(monkeypatch, tmp_path / "p", "ROCKETCHAT_SCRUB_SHELL_ENV=false\n")
-
-    assert settings.get_bool(None, None, "ROCKETCHAT_SCRUB_SHELL_ENV", True) is False
 
 
 # --------------------------------------------------------------------------- #

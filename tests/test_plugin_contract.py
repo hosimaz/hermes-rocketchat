@@ -1,4 +1,4 @@
-"""Registration, config bridge, env scrub, standalone sender splitting, and — when a
+"""Registration, config bridge, secret stripping, standalone sender splitting, and — when a
 real Hermes core is importable — loading the plugin through Hermes' own loader."""
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pytest
 from _profile import del_secret, set_secret
 
 from conftest import STUBBED_CORE
-from plugins.rocketchat import env_scrub
 from plugins.rocketchat.plugin import PLATFORM_HINT, _apply_yaml_config, register
 from plugins.rocketchat.tools import TOOLS
 
@@ -78,55 +77,40 @@ def test_yaml_bridge_never_overrides_env(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# env scrub
+# secrets out of spawned processes (Hermes strips declared platform secrets)
 # --------------------------------------------------------------------------- #
-@pytest.fixture
-def fake_env_modules(monkeypatch):
-    policy = types.ModuleType("tools.environments.local_env_policy")
-    policy._HERMES_PROVIDER_ENV_BLOCKLIST = frozenset({"OPENAI_API_KEY"})
-    policy._ALWAYS_STRIP_KEYS = frozenset({"TELEGRAM_BOT_TOKEN"})
-    local = types.ModuleType("tools.environments.local")
-    local._HERMES_PROVIDER_ENV_BLOCKLIST = policy._HERMES_PROVIDER_ENV_BLOCKLIST
-    local._ALWAYS_STRIP_KEYS = "not-a-set"  # unexpected shape: must be left alone
-    monkeypatch.setitem(sys.modules, "tools.environments.local_env_policy", policy)
-    monkeypatch.setitem(sys.modules, "tools.environments.local", local)
-    return policy, local
+SECRET_ENV_KEYS = {"ROCKETCHAT_AUTH_TOKEN", "ROCKETCHAT_TOKEN", "ROCKETCHAT_PASSWORD"}
 
 
-def test_env_scrub_extends_hermes_sets(fake_env_modules):
-    policy, local = fake_env_modules
-    assert env_scrub.install() is True
-    for s in (policy._HERMES_PROVIDER_ENV_BLOCKLIST, policy._ALWAYS_STRIP_KEYS, local._HERMES_PROVIDER_ENV_BLOCKLIST):
-        assert env_scrub.SECRET_ENV_KEYS <= s
-    assert "OPENAI_API_KEY" in policy._HERMES_PROVIDER_ENV_BLOCKLIST  # nothing lost
-    assert local._ALWAYS_STRIP_KEYS == "not-a-set"
+def test_manifest_declares_the_credentials_as_secrets():
+    import yaml
 
-
-def test_env_scrub_can_be_disabled(fake_env_modules, monkeypatch):
-    policy, _ = fake_env_modules
-    monkeypatch.setenv("ROCKETCHAT_SCRUB_SHELL_ENV", "false")
-    assert env_scrub.install() is False
-    assert "ROCKETCHAT_AUTH_TOKEN" not in policy._HERMES_PROVIDER_ENV_BLOCKLIST
-
-
-def test_env_scrub_no_op_without_hermes_internals(monkeypatch):
-    monkeypatch.setitem(sys.modules, "tools.environments.local_env_policy", None)
-    monkeypatch.setitem(sys.modules, "tools.environments.local", None)
-    assert env_scrub.install() is False
+    manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text())
+    entries = (manifest.get("requires_env") or []) + (manifest.get("optional_env") or [])
+    secret = {e["name"] for e in entries if isinstance(e, dict) and e.get("password")}
+    assert SECRET_ENV_KEYS <= secret
 
 
 @pytest.mark.skipif(STUBBED_CORE, reason="needs the real Hermes core")
-def test_env_scrub_against_the_real_terminal_env(monkeypatch):
-    set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "secret-value-1234567890")
-    monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
-    env_scrub.install()
+def test_hermes_strips_the_credentials_from_the_terminal_env(tmp_path, monkeypatch):
     import os
 
-    import tools.environments.local as local
+    home = tmp_path / "hermes-home"
+    shutil.copytree(
+        PLUGIN_DIR,
+        home / "plugins" / "rocketchat-desk",
+        ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache", ".git", ".github"),
+    )
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    for name in SECRET_ENV_KEYS:
+        monkeypatch.setenv(name, "secret-value-1234567890")
+    try:
+        from terminal_backends import local
+    except ImportError:  # Hermes before the terminal_backends move
+        from tools.environments import local
 
     child = local._sanitize_subprocess_env(dict(os.environ))
-    assert "ROCKETCHAT_AUTH_TOKEN" not in child
-    assert child.get("ROCKETCHAT_URL") == "https://chat.example.com"
+    assert not SECRET_ENV_KEYS & set(child)
 
 
 # --------------------------------------------------------------------------- #
@@ -167,7 +151,7 @@ def test_standalone_splits_long_text_in_utf16_units(run_async, monkeypatch, fake
 @pytest.mark.skipif(STUBBED_CORE, reason="needs the real Hermes core")
 # ``git clone … rocketchat`` and ``hermes plugins install`` (which names the
 # directory after the manifest) must both load.
-@pytest.mark.parametrize("dirname", ["rocketchat", "rocketchat-platform"])
+@pytest.mark.parametrize("dirname", ["rocketchat", "rocketchat-desk"])
 def test_loads_through_the_real_plugin_manager(tmp_path, monkeypatch, dirname):
     home = tmp_path / "hermes-home"
     shutil.copytree(
@@ -175,7 +159,7 @@ def test_loads_through_the_real_plugin_manager(tmp_path, monkeypatch, dirname):
         home / "plugins" / dirname,
         ignore=shutil.ignore_patterns("tests", "__pycache__", ".pytest_cache", ".git", ".github"),
     )
-    (home / "config.yaml").write_text("plugins:\n  enabled: [rocketchat-platform]\n")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [rocketchat-desk]\n")
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.setenv("ROCKETCHAT_URL", "https://chat.example.com")
     set_secret(monkeypatch, "ROCKETCHAT_AUTH_TOKEN", "pat")
@@ -188,8 +172,8 @@ def test_loads_through_the_real_plugin_manager(tmp_path, monkeypatch, dirname):
         mgr = PluginManager()
         mgr.discover_and_load()
         loaded = {p["name"]: p for p in mgr.list_plugins()}
-        assert "rocketchat-platform" in loaded, sorted(loaded)
-        assert loaded["rocketchat-platform"].get("error") in (None, ""), loaded["rocketchat-platform"]
+        assert "rocketchat-desk" in loaded, sorted(loaded)
+        assert loaded["rocketchat-desk"].get("error") in (None, ""), loaded["rocketchat-desk"]
         for _ts, name, *_ in TOOLS:
             assert registry.get_entry(name) is not None, name
     finally:

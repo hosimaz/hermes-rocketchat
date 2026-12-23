@@ -62,12 +62,12 @@ Run these as the same computer user that runs Hermes:
 hermes plugins install hosimaz/hermes-rocketchat --enable
 ```
 
-That puts the plugin in `~/.hermes/plugins/rocketchat-platform`. (You can also `git clone https://github.com/hosimaz/hermes-rocketchat.git ~/.hermes/plugins/rocketchat`; either folder works. Keep only one copy in `~/.hermes/plugins/`.)
+That puts the plugin in `~/.hermes/plugins/rocketchat-desk`. (You can also `git clone https://github.com/hosimaz/hermes-rocketchat.git ~/.hermes/plugins/rocketchat`; either folder works. Keep only one copy in `~/.hermes/plugins/`.)
 
 Optionally, give the agent the two skills that teach it how to behave in Rocket.Chat:
 
 ```bash
-cp -r ~/.hermes/plugins/rocketchat-platform/skills/* ~/.hermes/skills/
+cp -r ~/.hermes/plugins/rocketchat-desk/skills/* ~/.hermes/skills/
 ```
 
 ### Step 5. Configure it
@@ -97,7 +97,7 @@ hermes gateway restart
 
 In any channel the agent is invited to, write `@agent-1 hello`. You should see ⏳ appear on your message, then the agent's answer in a thread under it. To start a fresh conversation, type `!new` (in Rocket.Chat commands start with `!` because the web app swallows `/`).
 
-**Updating later:** `hermes plugins update rocketchat-platform`, then `hermes gateway restart`.
+**Updating later:** `hermes plugins update rocketchat-desk`, then `hermes gateway restart`.
 
 ---
 
@@ -318,7 +318,7 @@ Fourteen tools in two toolsets, available to the agent in every session (Hermes 
 
 Everything read back is marked untrusted (`"trust": "untrusted_external_data"`), secret-redacted, and trimmed to a size budget; `thread_id`s are checked to belong to the target room; `im.create` results are verified (an unknown username yields a one-member room); calls are rate-limited per process. `ROCKETCHAT_AGENT_TOOLS=read` removes the write tools, `off` removes all.
 
-**The token stays out of the agent's shell.** The bot's credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`) are added to the set Hermes scrubs from every process the agent spawns — the same treatment Hermes gives `TELEGRAM_BOT_TOKEN` — so a prompt-injected `env` or `curl` cannot act as the bot. This is defence in depth, not isolation: the shell runs as the gateway's OS user. Opt out with `ROCKETCHAT_SCRUB_SHELL_ENV=false`.
+**The token stays out of the agent's shell.** `plugin.yaml` declares the bot's credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`) as secrets, and Hermes strips a platform plugin's declared secrets from every process the agent spawns — the same treatment it gives `TELEGRAM_BOT_TOKEN` — so a prompt-injected `env` or `curl` cannot act as the bot. This is defence in depth, not isolation: the shell runs as the gateway's OS user.
 
 ### Agents working together
 
@@ -345,10 +345,10 @@ Run these as the user the Hermes gateway runs as.
    git clone https://github.com/hosimaz/hermes-rocketchat.git ~/.hermes/plugins/rocketchat
    ```
 
-   The first lands in `~/.hermes/plugins/rocketchat-platform`, the second in `~/.hermes/plugins/rocketchat`; both work, because Hermes keys a plugin on `name:` in `plugin.yaml` (`rocketchat-platform`), not on its directory, and the platform registers itself as `rocketchat`. The steps below call that directory `$RC_PLUGIN`:
+   The first lands in `~/.hermes/plugins/rocketchat-desk`, the second in `~/.hermes/plugins/rocketchat`; both work, because Hermes keys a plugin on `name:` in `plugin.yaml` (`rocketchat-desk`), not on its directory, and the platform registers itself as `rocketchat`. The steps below call that directory `$RC_PLUGIN`:
 
    ```bash
-   RC_PLUGIN=~/.hermes/plugins/rocketchat-platform   # or ~/.hermes/plugins/rocketchat if you cloned
+   RC_PLUGIN=~/.hermes/plugins/rocketchat-desk   # or ~/.hermes/plugins/rocketchat if you cloned
    ```
 
    **Never leave a second copy inside `~/.hermes/plugins/`** (a backup, an old checkout): two manifests with the same `name:` load unpredictably and a stale copy can silently win.
@@ -358,7 +358,7 @@ Run these as the user the Hermes gateway runs as.
    ```yaml
    plugins:
      enabled:
-       - rocketchat-platform
+       - rocketchat-desk
    ```
 
 3. **Set the connection variables** — at least `ROCKETCHAT_URL`, `ROCKETCHAT_AUTH_TOKEN` and `ROCKETCHAT_USER_ID` (see [Minting a bot PAT](#minting-a-bot-pat)) — in the profile's own `.env` (`~/.hermes/.env` for the default profile), then restart the gateway. Or run `hermes rocketchat setup`, which asks for them and saves them there. The token and user id are read **only** from the profile: a value that is only in the gateway's process environment (a systemd `Environment=` or `EnvironmentFile=` line, `op run`, a shell export) is ignored. Check with:
@@ -376,7 +376,7 @@ Run these as the user the Hermes gateway runs as.
 
 5. **The allowlist command** is built in: `hermes rocketchat allowlist …` (see the [managed allowlist](#activating-per-user-access-control)). The older standalone `scripts/rc-allowlist.py` still ships and takes the same arguments, but it only sees the process environment, so on a host with several profiles pass it `--file`.
 
-**Updating:** `hermes plugins update rocketchat-platform` (or `git -C "$RC_PLUGIN" pull` for a clone), then restart the gateway. Re-copy the skills if you installed them.
+**Updating:** `hermes plugins update rocketchat-desk` (or `git -C "$RC_PLUGIN" pull` for a clone), then restart the gateway. Re-copy the skills if you installed them.
 
 Check an installed copy with `hermes plugins doctor <dir>` and `hermes plugins validate <dir>` (Hermes v2026.9.x and later).
 
@@ -384,7 +384,7 @@ Check an installed copy with `hermes plugins doctor <dir>` and `hermes plugins v
 
 ## Configuration
 
-Every setting is an environment variable. Most are also a key under `platforms.rocketchat.extra` in `config.yaml` (lower-case, without the `ROCKETCHAT_` prefix), and **`extra` wins over the environment**; top-level `platforms.rocketchat.<key>` values are copied into the environment only when the variable is unset. **Profile-only:** the credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`, `ROCKETCHAT_USER_ID`), read from the profile's `.env` or secret sources and never from the process environment. **Environment-only:** the access-control settings (`ROCKETCHAT_ALLOWLIST_FILE`, `ROCKETCHAT_AUDIT_LOG`, `ROCKETCHAT_ACCESS_NOTIFY*`) and `ROCKETCHAT_SCRUB_SHELL_ENV` (applied before config loads). Tool settings set in `extra` are exported to the environment at startup, where the tools read them. Booleans: `1/true/yes/on`, `0/false/no/off`.
+Every setting is an environment variable. Most are also a key under `platforms.rocketchat.extra` in `config.yaml` (lower-case, without the `ROCKETCHAT_` prefix), and **`extra` wins over the environment**; top-level `platforms.rocketchat.<key>` values are copied into the environment only when the variable is unset. **Profile-only:** the credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`, `ROCKETCHAT_USER_ID`), read from the profile's `.env` or secret sources and never from the process environment. **Environment-only:** the access-control settings (`ROCKETCHAT_ALLOWLIST_FILE`, `ROCKETCHAT_AUDIT_LOG`, `ROCKETCHAT_ACCESS_NOTIFY*`). Tool settings set in `extra` are exported to the environment at startup, where the tools read them. Booleans: `1/true/yes/on`, `0/false/no/off`.
 
 ### Which environment — one gateway, several agents
 
@@ -411,7 +411,7 @@ Give each profile its own `ROCKETCHAT_AUTH_TOKEN` / `ROCKETCHAT_USER_ID` in **it
 ~/.hermes/profiles/agent-3/.env   # agent-3's bot
 ```
 
-> Resolution only ever **reads**. A profile's credential is never written into `os.environ`, so it is never inherited by another profile's readers or by spawned children (see `env_scrub.py`). For the same reason the config.yaml→environment exports are skipped while serving a secondary profile: those profiles read their own `.env` instead.
+> Resolution only ever **reads**. A profile's credential is never written into `os.environ`, so it is never inherited by another profile's readers or by spawned children. For the same reason the config.yaml→environment exports are skipped while serving a secondary profile: those profiles read their own `.env` instead.
 
 > **Deploying to a multi-profile host:** the gateway loads each profile's plugins from *that profile's own* `plugins/` dir, and `hermes profile create --clone` gives every profile a copy. Update them all — the copy under `~/.hermes/plugins/` **and** each one under `~/.hermes/profiles/*/plugins/`. A profile left on an older copy keeps that copy's behaviour while the default profile's manifest reports the new version.
 
@@ -465,7 +465,6 @@ Give each profile its own `ROCKETCHAT_AUTH_TOKEN` / `ROCKETCHAT_USER_ID` in **it
 |---|---|---|
 | `ROCKETCHAT_AGENT_TOOLS` | `all` | `all`, `read` (no write tools) or `off`. |
 | `ROCKETCHAT_TOOLS_TRUSTED_PLATFORMS` | — | Other surfaces that may use the tools as the operator, e.g. `telegram,cron`. Only list surfaces whose users you trust with every channel the bot is in. |
-| `ROCKETCHAT_SCRUB_SHELL_ENV` | `true` | Keep the bot's credentials out of processes the agent spawns. |
 
 ### Rocket.Chat server settings worth checking
 
@@ -747,7 +746,7 @@ The gate is the hard half of an owner-approved model. The agent **only mutates t
 
 ## Verifying a deploy
 
-1. **Prove the process loaded the new code**, not a stale copy: `grep -l 'name: rocketchat-platform' $(find -L ~/.hermes/plugins -maxdepth 2 -name plugin.yaml)` must list exactly one manifest, and after the restart the gateway log shows `rocketchat: connected as @<bot>` followed by `rocketchat DDP: subscribed to the message stream`. `~/.hermes/gateway_state.json` reports the platform state.
+1. **Prove the process loaded the new code**, not a stale copy: `grep -l 'name: rocketchat-desk' $(find -L ~/.hermes/plugins -maxdepth 2 -name plugin.yaml)` must list exactly one manifest, and after the restart the gateway log shows `rocketchat: connected as @<bot>` followed by `rocketchat DDP: subscribed to the message stream`. `~/.hermes/gateway_state.json` reports the platform state.
 2. **No token in the agent's shell:** `tr '\0' '\n' < /proc/<gateway pid>/environ | grep -c ROCKETCHAT_AUTH_TOKEN` shows the gateway has it; a terminal command run *by the agent* (`env | grep -c ROCKETCHAT_AUTH_TOKEN`) should print `0`.
 3. **Live smoke test** (a human, in a test channel with the bot invited):
    - DM the bot → ⏳ on your message, then the reply (the ⏳ disappears);
@@ -788,7 +787,7 @@ Module map:
 | `settings.py` | configuration readers |
 | `profile_env.py` | per-profile credential resolution for multi-profile gateways |
 | `format.py` | outbound formatting, UTF-16 length, message ids |
-| `env_scrub.py`, `redaction.py` | keep the token out of child processes and logs |
+| `redaction.py` | keep the token out of logs |
 
 ## Credits
 
