@@ -18,6 +18,7 @@ Modules:
   * ``standalone`` — out-of-process sender for cron delivery
   * ``allowlist``  — optional managed, hot-reloaded user allowlist
   * ``settings``   — configuration readers
+  * ``old_instructions`` — points the agent at the tools when an older skill uses a hidden key
   * ``format``     — outbound formatting and message-size units
 
 The bot's credentials stay out of the processes the agent spawns because

@@ -271,6 +271,12 @@ def register(ctx) -> None:
         redaction.register(ctx)
     except Exception:  # pragma: no cover - masking must never block plugin load
         logger.debug("rocketchat: redaction patterns not registered", exc_info=True)
+    try:
+        from . import old_instructions
+
+        old_instructions.register(ctx)
+    except Exception:  # pragma: no cover - a missing note must never block plugin load
+        logger.debug("rocketchat: note for older skills not registered", exc_info=True)
     _register_cli(ctx)
     ctx.register_platform(
         name="rocketchat",
