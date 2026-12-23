@@ -1,5 +1,13 @@
 # Changelog — Rocket.Chat plugin
 
+## 3.2.1 — 2026-12-23
+
+### Fixed
+- The agent is told, in the tool descriptions and the skills, that `ROCKETCHAT_AUTH_TOKEN` and
+  `ROCKETCHAT_PASSWORD` are empty in its terminal and that it should use the plugin instead. Before, an
+  older skill that calls Rocket.Chat with those variables could still lead it to a first attempt that
+  fails.
+
 ## 3.2.0 — 2026-12-15
 
 ### Changed

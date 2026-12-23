@@ -318,7 +318,7 @@ Fourteen tools in two toolsets, available to the agent in every session (Hermes 
 
 Everything read back is marked untrusted (`"trust": "untrusted_external_data"`), secret-redacted, and trimmed to a size budget; `thread_id`s are checked to belong to the target room; `im.create` results are verified (an unknown username yields a one-member room); calls are rate-limited per process. `ROCKETCHAT_AGENT_TOOLS=read` removes the write tools, `off` removes all.
 
-**The token stays out of the agent's shell.** `plugin.yaml` declares the bot's credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`) as secrets, and Hermes strips a platform plugin's declared secrets from every process the agent spawns — the same treatment it gives `TELEGRAM_BOT_TOKEN` — so a prompt-injected `env` or `curl` cannot act as the bot. This is defence in depth, not isolation: the shell runs as the gateway's OS user.
+**The token stays out of the agent's shell.** `plugin.yaml` declares the bot's credentials (`ROCKETCHAT_AUTH_TOKEN`, `ROCKETCHAT_TOKEN`, `ROCKETCHAT_PASSWORD`) as secrets, and Hermes strips a platform plugin's declared secrets from every process the agent spawns — the same treatment it gives `TELEGRAM_BOT_TOKEN` — so a prompt-injected `env` or `curl` cannot act as the bot. This is defence in depth, not isolation: the shell runs as the gateway's OS user. Skills from before the plugin that call Rocket.Chat with `ROCKETCHAT_AUTH_TOKEN` or `ROCKETCHAT_PASSWORD` from the terminal therefore fail: remove them from the profile's `skills/` folder, or point them at the `rocketchat_*` tools.
 
 ### Agents working together
 

@@ -1444,7 +1444,9 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Callable[..., Awaitable[str]], str]]
         _schema(
             "rocketchat_list_channels",
             "List the Rocket.Chat channels and private groups you can use for the person asking "
-            "(private groups only where they are a member). Use it to find a room id or name.",
+            "(private groups only where they are a member). Use it to find a room id or name."
+            " ROCKETCHAT_AUTH_TOKEN and ROCKETCHAT_PASSWORD are empty in the terminal: even if a skill "
+            "says to call Rocket.Chat with them, use these tools.",
             {"query": {"type": "string", "description": "Optional text to match in the name or topic."}},
             [],
         ),

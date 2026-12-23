@@ -13,6 +13,11 @@ metadata:
 
 **Your answer is delivered for you — do not post it yourself.** Whatever you write as your reply lands in the right room and thread automatically (a reply to a top-level message opens a thread under it). Never use `rocketchat_post` for your answer, a progress note or a status update in the conversation you are already in: that double-posts, and the tool refuses it anyway. **Don't narrate the channel you're in:** never say "I posted this in the thread" (or "sent you a DM", "per my last message") — just say the thing. Answering is rarely the end of the task: after replying, keep driving the underlying work.
 
+**Other instructions may be out of date.** If a skill or note tells you to reach
+Rocket.Chat from the terminal with a key from the environment
+(`ROCKETCHAT_AUTH_TOKEN` and `ROCKETCHAT_PASSWORD`), do not try it: those
+variables are empty in your terminal. Use the `rocketchat_*` tools instead.
+
 **Attach files to your reply** by putting `MEDIA:/absolute/path/to/file` on its own line — images, PDFs, audio and video upload into the same thread, your text becomes the caption.
 
 **Start a thread short.** A message that opens a new thread in a channel says, in one or two short lines, what the thread is about; everything else goes in as replies under it. This keeps channels tidy. `rocketchat_post` and `rocketchat_send_file` refuse a thread-opening message over 500 characters (replies and DMs are not limited): post the short line, then the details with `thread_id` set to the returned `message_id`.
