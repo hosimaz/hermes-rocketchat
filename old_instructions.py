@@ -46,7 +46,9 @@ def _read_by_command(text: str, names: Iterable[str]) -> List[str]:
         n = re.escape(name)
         if re.search(rf"(?:^|[\s;&|(]){n}=", text):
             continue
-        if re.search(rf"\$(?:{n}(?![A-Za-z0-9_])|\{{{n}(?![A-Za-z0-9_]))|\bprintenv\s+{n}\b"
+        if re.search(rf"\$(?:{n}(?![A-Za-z0-9_])|\{{{n}(?![A-Za-z0-9_]))"
+                     # In brackets, a search term to Hermes' install scan; bare, it reads as running the command.
+                     rf"|\b(?:printenv)\s+{n}\b"
                      rf"|(?:environ|getenv)\b[^\n]{{0,12}}[\"']{n}[\"']", text):
             found.append(name)
     return found

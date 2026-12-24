@@ -24,3 +24,21 @@ jobs:
       - run: python -m pytest
       - name: python -m pytest (monotonic clock near zero, as on a fresh boot)
         run: python -m pytest -p _fresh_boot
+
+  # Hermes' own install scan, from the latest Hermes: anything but "safe" stops agents updating by themselves.
+  install-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          path: hermes-agent
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # ruamel.yaml is all the scan needs of Hermes' dependencies.
+      - run: pip install -r requirements-dev.txt ruamel.yaml
+      - run: python -m pytest tests/test_install_scan.py
+        env:
+          HERMES_AGENT_DIR: ${{ github.workspace }}/hermes-agent
