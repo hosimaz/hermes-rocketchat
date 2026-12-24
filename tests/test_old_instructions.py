@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from plugins.rocketchat import old_instructions as old
 
@@ -86,6 +87,8 @@ def test_registers_where_hermes_supports_it():
     old.register(Ctx())
     old.register(object())
     assert calls == [("tool_execution", old.on_tool_execution)]
+    manifest = yaml.safe_load((Path(__file__).resolve().parent.parent / "plugin.yaml").read_text())
+    assert manifest["provides_middleware"] == [kind for kind, _ in calls]
 
 
 def test_the_copied_skill_of_this_plugin_gets_none_but_an_older_namesake_does():
